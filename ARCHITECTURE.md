@@ -65,7 +65,7 @@ price × quantity, in INR.
 ## Agent decisions
 
 Safe deterministic orchestration controls tool order, constraints and consent.
-An optional OpenAI-compatible LLM extracts structured intent; the local parser
+An optional OpenAI-compatible Gemini function extracts structured intent; the local parser
 provides offline fallback. User selection constraints are sent to search and
 profile constraints are enforced again on every mutation and placement.
 Genie asks if a vague request lacks useful preferences or an edit has no
@@ -94,4 +94,47 @@ and transcript.
   this is the required token contract, not payment authorization.
 - No real payments, restaurants, couriers or allergy cross-contamination data.
   "No listed allergens" cannot guarantee actual allergen-free preparation.
-- Add multi-language LLM testing, semantic clarification and preference memory.
+- Expand live multi-language model testing and semantic clarification.
+
+## v0.2 changes
+
+A cart-level policy table binds additional diet, listed allergens, max_total
+and max_eta to a user. Every cart mutation and final placement validates it.
+A caller must set an explicitly requested spending limit before asking for
+a budget override, and any override/total above ₹2,000 triggers staged consent.
+Clear-cart and profile updates reset the temporary policy (not saved profile).
+The policy may become stricter even if an attempted add fails; user may clear
+and begin again. Both external MCP clients and Genie share this enforcement.
+
+The intent module uses a Gemini function declaration with bounded scalar
+preferences and locally validates output. Deterministic explicit parsing takes
+precedence; a model cannot infer an increased budget or explicit quantity.
+No bearer ID, raw descriptions, delivery address or confirmation IDs go to the
+LLM. User-approved option proposals are stored with the cart version and must
+be explicitly selected in a separate turn. Stale proposals are rejected. A
+process-level per-user lock serializes chat turns; database transactions still
+prevent concurrent confirmation replay even from external clients.
+
+For group orders, random invite secrets are hashed at rest. Group membership
+is independent of each account token. Guest edits are limited to their own
+group line; both guest and host profile constraints are checked. Host can
+import exactly once, atomically, into an ordinary cart (existing cart retained
+and revalidated); a fresh preview is mandatory. Group members never see the
+host's address or private cart. Invites expire after 24 hours for new joins.
+
+Usual-item memory is derived from the user's own non-cancelled order snapshots
+and rechecked against current profile and temporary policy. Recommendation
+timing uses Asia/Kolkata; no external weather feed. Profile coordinates can be
+provided directly or, using the web UI, after a voluntary geolocation request.
+Actual address geocoding and traffic simulation remain outside scope.
+
+LLM usage metrics report actual response token counts when successful; cost
+uses configured provider rates, and remains unknown without rates. The local
+benchmark uses no model key. Render's default model is configurable and
+the live provider call has not yet been made.
+
+Rate limits on login/signup/eval-token/chat are process-local and deliberately
+generous for evaluation. Remaining risks include malicious clients falsely
+claiming an explicit higher budget, an open eval endpoint subject to abuse,
+browser-local bearer token storage, and external-client user approval not
+independently attested beyond the required confirmation sequence.

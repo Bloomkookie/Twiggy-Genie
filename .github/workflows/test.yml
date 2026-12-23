@@ -1,0 +1,23 @@
+name: Twiggy integration tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python evals/dataset_audit.py
+      - name: Run server and real MCP tests
+        env:
+          TWIGGY_DB: /tmp/twiggy-ci.sqlite
+        run: |
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/twiggy.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 1; done
+          python -m unittest discover -s tests -v
+          python evals/run_evals.py --out /tmp/results.json
+          node --check static/app.js

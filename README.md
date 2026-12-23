@@ -1,15 +1,13 @@
 # Twiggy Genie ✦
 
-A food-ordering MCP server and web assistant for the India AI Open Round 2
-challenge. This first working build is deliberately small enough to understand
-and explain in a walkthrough. It uses the supplied dataset, not a mock menu.
+**Order food from any MCP-capable AI assistant.** Twiggy Genie is a FastAPI
+commerce service, authenticated official-MCP-SDK server and a web-based food
+agent. It is built using the competition catalogue (120 restaurants, 3,000
+dishes, six cities, original IDs).
 
-## Quick start on macOS
-
-Install Python 3.12 and Git. If needed: `brew install python@3.12 git`.
+## Quick start (Mac or Linux)
 
 ```bash
-cd twiggy-genie
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -17,128 +15,142 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000 for Genie, /docs for REST API documentation.
-Sign up, log in, or choose Try demo (fresh evaluation profile). Enter an address,
-diet, listed allergens and budget. Try "order something spicy under 300 that
-arrives in 30 minutes, no peanuts, I am vegetarian" with a Bengaluru veg profile.
-Genie streams tool traces, shows the cart, and waits for yes.
+Sign up, log in, or try a fresh demonstration profile. For example: Bengaluru,
+vegetarian, peanut allergy, ₹500 default budget. Try
+"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian".
+Then "make it two", "swap for something less spicy", "yes", or "track my order".
+Only standalone explicit approval after a cart preview can place a Genie order.
 
-For optional LLM intent extraction, export these shell variables before starting
-the server (use your own key; do not commit it):
+Optional live Gemini (set locally or as a Render secret; do not commit keys):
 
 ```bash
-export LLM_API_KEY="YOUR_KEY"
+export LLM_API_KEY="YOUR_PRIVATE_KEY"
 export LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai"
-export LLM_MODEL="gemini-2.5-flash"
+export LLM_MODEL="gemini-3.5-flash-lite"
 ```
 
-Without a key, the local parser runs. If the LLM request fails it falls back locally.
-It is not a full unconstrained LLM tool-calling loop. The orchestrator calls
-real MCP tools and retains control of confirmation.
+Gemini returns structured intent via a function declaration. The deterministic
+orchestrator invokes the official MCP client; the model does **not** have
+unrestricted mutation authority. The local language parser works without a key.
+Provider failures fall back safely and are reported in evaluation usage events.
 
-## Real MCP connection
+## MCP endpoint and test token
 
-Remote transport: Streamable HTTP. Endpoint: `http://127.0.0.1:8000/mcp`.
-Get a fresh test token:
+Streamable HTTP: `http://127.0.0.1:8000/mcp`. Obtain a fresh token:
 
 ```bash
 curl -s http://127.0.0.1:8000/api/eval/token \
-  -H 'Content-Type: application/json' \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+ -H 'Content-Type: application/json' \
+ -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Run the MCP Inspector using `npx @modelcontextprotocol/inspector`. Select
-Streamable HTTP, enter the endpoint URL and add header
-`Authorization: Bearer <token>`. This server supports bearer tokens issued
-by the REST API; it does not implement an interactive OAuth login flow.
-List tools, call get_menu with restaurant_id R001, add_to_cart with dish_id
-D0001, preview_order, and place_order with the confirmation_id. D0001 costs ₹343.
-Confirm explicitly in the client; never approve by default.
+Use `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, paste the
+endpoint, and add header `Authorization: Bearer <token>`. The real MCP SDK
+client is also the client Genie uses. Run `get_menu` (R001),
+`add_to_cart` (D0001, ₹343), `preview_order`, then `place_order` with the
+returned confirmation ID only after the user reviews. Explicitly confirm
+again if the first placement result requires reconfirmation.
 
-Tools: search_restaurants, get_menu, add_to_cart, view_cart, preview_order,
-place_order, track_order, cancel_order, and optional edit_cart. All nine
-have SDK-generated typed input and output schemas.
+Eight mandatory tools: search_restaurants, get_menu, add_to_cart, view_cart,
+preview_order, place_order, track_order, cancel_order. Extra tools:
+edit_cart, get_cart_policy, set_cart_policy, clear_cart, order_history,
+usual_items. All have typed schemas. The server accepts supplied bearer tokens;
+automatic interactive OAuth sign-in is not implemented.
 
-## Evals and tests
+## User experience
 
-In a second terminal (server must be running):
+- Streaming chat with real tool traces, live cart and SSE order tracking.
+- Cart constraints persist in commerce code, not just language-model context:
+  extra allergies, diet, hard budget and ETA prevent unsafe later edits.
+- Specific unavailable requests get clearly labelled real alternatives.
+  Choosing an alternative builds a preview, not an order.
+- Quantity changes, named removals, swaps, budget negotiation and stale-choice
+  rejection.
+- Past-order recommendations (excluding cancelled orders, revalidated today).
+- Group draft orders: create invite, friends sign in and join with a separate
+  secret link, add dishes that pass their own and host's dietary restrictions.
+  Only the owner can import once into a private cart and separately confirm.
+- Hinglish parser examples: "300 ke andar kuch teekha veg", "haan".
+- Time-of-day recommendations according to IST.
+- Browser speech recognition and text-to-speech. Voice input requires a supported
+  browser and permission; output is opt-in. No audio is auto-submitted.
+- Optional coordinates in profile or user-consented browser geolocation for
+  distance-based ETA; without coordinates, city-centre approximation is labelled.
+
+## Evaluation
+
+With server running in another terminal:
 
 ```bash
-source .venv/bin/activate
 python evals/dataset_audit.py
 python -m unittest discover -s tests -v
 python evals/run_evals.py
 ```
 
-The evaluator creates a fresh token for every intent, sends the actual chat
-request, inspects cart contents and consent state, and sends a separate yes for
-successful previews. The agent reaches the commerce service over MCP HTTP.
-Results are in evals/results.json. Evaluation measures task success, safety
-violations, tool calls, wall-clock end-to-end latency and LLM usage/cost.
-Cost is zero for the offline parser, unknown for the optional LLM until provider
-usage pricing is configured. Safe refusals are **not** counted as successes for
-positive ordering tasks.
+The script uses the actual HTTP chat and real MCP tool calls. It preserves the
+strict original-task metric; it does NOT count a substitute for an unavailable
+exact dish as a success. The separate recovery metric simulates user selecting a
+displayed alternative, then verifies preview/confirmation and order snapshot.
+The local baseline is retained in evals/baseline-v0.1.json; new results are in
+evals/results.json. Latency includes all necessary follow-up turns, so v0.2
+does more work per intent. An additional test negotiates a changed budget
+explicitly, not as a hidden improvement to the original benchmark.
 
-### Measured local results
+| Metric | v0.1 | v0.2 local |
+|---|---:|---:|
+| Supplied intents | 40 | 40 |
+| Exact task success | 34/40 (85%) | 34/40 (85%) |
+| Additional user-approved alternatives | Not measured | 5 |
+| Resolved including simulated alternatives | 34/40 | 39/40 (97.5%) |
+| Observed constraint violations | 0 | 0 |
+| Avg. MCP tool calls | 3.4 | 6.55 |
+| Avg. end-to-end latency | 105.28 ms | 250.01 ms |
+| Local LLM cost | $0 | $0 |
+| Safe handling | Not measured | 40/40 |
 
-| Metric | Result |
-|---|---:|
-| Sample intents | 40 |
-| Successful tasks | 34 (85.0%) |
-| Constraint violations observed | 0 |
-| Average tool calls | 3.4 |
-| Average end-to-end latency | 105.28 ms |
-| LLM cost (local parser) | $0.00 |
-| Live integration tests | 7 passed |
 
-Failures: intent 5 requests paneer biryani in Pune; intent 6 names Spice House 7,
-which does not exist in the data; intents 15 and 29 request chicken biryani in
-Delhi/Pune, which is unavailable in open menus; intents 20 and 34 ask for
-tree-nut-free desserts under ₹150 in Mumbai/Hyderabad, where no compatible
-dessert matches. These cases need clarification or a user-approved alternative,
-not invented items. No hidden-test results are claimed.
+### What we learned from failures
+
+| Intent | Original blocker | Agent improvement |
+|---|---|---|
+| 5 | No paneer biryani in open Pune menus | Offers a paneer dish quote for 10; separate selection + two order approvals when above ₹2,000 |
+| 6 | "Spice House 7" not in catalogue | Offers actual restaurant alternatives; R007's injected description is never exposed |
+| 15, 29 | Chicken biryani unavailable in Delhi/Pune | Offers compatible chicken alternatives, same requested quantity |
+| 20 | No suitable Mumbai dessert under ₹150 | Offers a clearly labelled non-dessert alternative |
+| 34 | No safe dessert in Hyderabad at ₹150; cheapest compatible alternative is ₹184 | Asks about changing budget, no cart mutation; separate test approves ₹200 and substitute |
+
+The optional live LLM path is covered by a mocked provider-response test,
+not a real Gemini call. Re-run against the actual public Render deployment with
+the owner's API key, and report measured cost/latency separately. Evals never claim
+hidden-test success. All catalog allergens are *listed* allergens, not a
+real-world cross-contamination guarantee.
 
 ## Deployment
 
-A Dockerfile is included. On a container hosting provider, deploy the repository,
-mount persistent storage (e.g. /data), set `TWIGGY_DB=/data/twiggy.sqlite`,
-`PORT=8000`, `MCP_INTERNAL_URL=http://127.0.0.1:8000/mcp`,
-`PUBLIC_BASE_URL=https://YOUR_HOST`,
-`MCP_ALLOWED_HOSTS=127.0.0.1:*,localhost:*,YOUR_HOST`, and
-`MCP_ALLOWED_ORIGINS=https://YOUR_HOST`. If the platform supplies a different
-PORT, match the internal URL to it. Set LLM credentials as secrets.
-Use one instance with SQLite persistent disk. Review deployment security before
-making public; in particular, rate-limit the open evaluation-token endpoint.
-Do not commit database files or API keys.
+See DEPLOYMENT.md. Render Blueprint and Dockerfile provided, SQLite file
+mounted at /data, API key configured as secret, host/port automatically derived
+from Render. Public repo and public web service must still be created and
+verified. Browser rendering, microphones and public endpoints were not live-tested
+in this environment. No real payment or delivery services.
 
-## Status and gaps
+## Engineering notes
 
-Working local vertical slice: signup/login, profile, commerce search/menu/cart,
-authenticated Streamable HTTP MCP, confirmation and replay protection, web chat
-streaming tool events, simulated order tracking, browser voice input when
-supported. Voice output, shared group orders and weather suggestions are not
-implemented. Language interpreter uses a local parser by default; LLM path
-requires a key and remote testing. See ARCHITECTURE.md for safety tradeoffs,
-current limits, and ETA assumptions.
+ARCHITECTURE.md describes the trust model, data, confirmation protocol and
+remaining tradeoffs. CI runs the real backend and tests. The open eval endpoint
+has a generous per-IP local rate limit to allow automated tests; login, signup,
+and chat have similar rate limits. In-memory limits and user conversation lock
+assume one instance. SQLite transactions remain the concurrency boundary.
 
-Public GitHub repository and public deployment are not yet configured. The
-original competition dataset is included; confirm the contest permits public
-redistribution before pushing the data. If not, keep data outside the public
-repo and load it at deployment from the authorized archive.
-
-## Files
-- app/catalog.py: typed original catalogue, diet compatibility, distance/ETA
-- app/store.py: SQLite users, sessions, confirmation and order persistence
-- app/commerce.py: transaction-safe commerce and policy
-- app/mcp_server.py: official MCP SDK tool contracts
-- app/agent.py: interpreter plus MCP client orchestration
-- app/main.py: REST, SSE chat, tracking, static web, MCP mount
-- static/: web client
-- tests/: real-MCP integration tests
-- evals/: reproducible benchmark and dataset audit
-
-## Development verification
-
-The local Python and MCP integration suite passed seven tests; JavaScript syntax
-was checked with Node. Browser rendering and the full visual UI flow have not
-been browser-tested because the available Chromium executable was incomplete.
-Do not describe this as a deployed or submission-ready build.
+### Code map
+- app/models.py: Pydantic contracts
+- app/catalog.py: allowlisted catalogue, compatibility, Haversine ETA
+- app/store.py: scrypt auth and persistent relational tables
+- app/commerce.py: data integrity, cart, confirmation policy, simulator
+- app/mcp_server.py: official authenticated Streamable HTTP server
+- app/intent.py: typed Gemini function + local language fallback
+- app/agent.py: stateful orchestrator + official MCP client
+- app/groups.py: invitation membership and transactional shared drafts
+- app/main.py: REST, SSE, UI and MCP routing
+- static/: responsive web frontend
+- tests/: integration and parser tests
+- evals/: full dataset benchmark, audit and v0.1 baseline
