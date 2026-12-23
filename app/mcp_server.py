@@ -36,7 +36,7 @@ def get_menu(restaurant_id:str)->MenuResult:
     return c.menu(uid(),restaurant_id)
 @mcp.tool()
 def add_to_cart(dish_id:str,quantity:Annotated[int,Field(ge=1,le=100)]=1,budget_override:int|None=None)->Cart:
-    """Add a dish. Budget override must reflect an explicitly authorized higher spending limit; requires additional final confirmation."""
+    """Add a dish. Budget override cannot create spending authority. The user must approve the higher amount in Genie or update their profile; extra confirmation is required at checkout."""
     return c.modify(uid(),dish_id,quantity,budget_override=budget_override)
 @mcp.tool()
 def edit_cart(dish_id:str,quantity:Annotated[int,Field(ge=0,le=100)],remove_dish_id:str|None=None,budget_override:int|None=None)->Cart:
@@ -68,7 +68,7 @@ def get_cart_policy()->CartPolicy:
     return c.policy(uid())
 @mcp.tool()
 def set_cart_policy(allergens:list[str]|None=None,diet:Diet|None=None,max_total:Annotated[int,Field(ge=1,le=100000)]|None=None,max_eta:Annotated[int,Field(ge=1,le=180)]|None=None)->CartPolicy:
-    """Persist user-specified ordering constraints. Only set max_total above the profile budget if the user explicitly approved a higher limit. Never relax profile diet or allergies."""
+    """Persist user-specified ordering constraints. Set a requested cart cap; this tool does not authorize new spending above the profile budget. Never relax profile diet or allergies."""
     return c.set_policy(uid(),allergens,diet,max_total,max_eta)
 @mcp.tool()
 def clear_cart()->Cart:

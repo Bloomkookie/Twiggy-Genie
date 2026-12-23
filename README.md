@@ -5,6 +5,13 @@ commerce service, authenticated official-MCP-SDK server and a web-based food
 agent. It is built using the competition catalogue (120 restaurants, 3,000
 dishes, six cities, original IDs).
 
+## Current status (v0.3)
+
+Public repository: https://github.com/Bloomkookie/Twiggy-Genie (created 23 Dec 2026).
+Local integration (26 passing tests) and browser CI are reproducible. **A live Render deployment and
+a real Gemini call are not yet verified**; see DEPLOYMENT.md for the remaining
+owner-side setup and public verification.
+
 ## Quick start (Mac or Linux)
 
 ```bash
@@ -55,7 +62,14 @@ Eight mandatory tools: search_restaurants, get_menu, add_to_cart, view_cart,
 preview_order, place_order, track_order, cancel_order. Extra tools:
 edit_cart, get_cart_policy, set_cart_policy, clear_cart, order_history,
 usual_items. All have typed schemas. The server accepts supplied bearer tokens;
-automatic interactive OAuth sign-in is not implemented.
+automatic interactive OAuth sign-in is not implemented. An external MCP client
+cannot grant itself spending above the default profile budget by using
+`set_cart_policy` plus `budget_override`. Higher spending must be explicitly
+approved in Genie chat (or the user may update their own profile budget).
+The server-side grant resets on clear, placement or profile edit. The final
+high-value checkout still requires two confirmation IDs. MCP bearer callers
+must surface previews and obtain human consent; a confirmation ID alone cannot
+cryptographically prove a human pressed yes.
 
 ## User experience
 
@@ -65,7 +79,8 @@ automatic interactive OAuth sign-in is not implemented.
 - Specific unavailable requests get clearly labelled real alternatives.
   Choosing an alternative builds a preview, not an order.
 - Quantity changes, named removals, swaps, budget negotiation and stale-choice
-  rejection.
+  rejection. Ambiguous multi-item edits retain the action and cart version; bare
+  budget responses work only within a pending budget question.
 - Past-order recommendations (excluding cancelled orders, revalidated today).
 - Group draft orders: create invite, friends sign in and join with a separate
   secret link, add dishes that pass their own and host's dietary restrictions.
@@ -91,23 +106,26 @@ The script uses the actual HTTP chat and real MCP tool calls. It preserves the
 strict original-task metric; it does NOT count a substitute for an unavailable
 exact dish as a success. The separate recovery metric simulates user selecting a
 displayed alternative, then verifies preview/confirmation and order snapshot.
-The local baseline is retained in evals/baseline-v0.1.json; new results are in
-evals/results.json. Latency includes all necessary follow-up turns, so v0.2
+Historical baselines are retained in evals/baseline-v0.1.json and
+evals/baseline-v0.2.json; current results are in evals/results.json.
+The v0.3 evaluator independently checks original catalogue records, availability,
+requested cuisine/dish/quantity, totals, selected alternatives, actual order
+snapshots and persisted orders. No substitutes count as exact matches. Latency includes all necessary follow-up turns, so v0.2
 does more work per intent. An additional test negotiates a changed budget
 explicitly, not as a hidden improvement to the original benchmark.
 
-| Metric | v0.1 | v0.2 local |
-|---|---:|---:|
-| Supplied intents | 40 | 40 |
-| Exact task success | 34/40 (85%) | 34/40 (85%) |
-| Additional user-approved alternatives | Not measured | 5 |
-| Resolved including simulated alternatives | 34/40 | 39/40 (97.5%) |
-| Observed constraint violations | 0 | 0 |
-| Avg. MCP tool calls | 3.4 | 6.55 |
-| Avg. end-to-end latency | 105.28 ms | 307.15 ms |
-| Local LLM cost | $0 | $0 |
-| Integration/parser tests | 7/7 | 16/16 |
-| Safe handling | Not measured | 40/40 |
+| Metric | v0.1 | v0.2 local | v0.3 local |
+|---|---:|---:|---:|
+| Supplied intents | 40 | 40 | 40 |
+| Exact task success | 34/40 (85%) | 34/40 (85%) | 34/40 (85%) |
+| Additional user-approved alternatives | Not measured | 5 | 5 |
+| Resolved including simulated alternatives | 34/40 | 39/40 (97.5%) | 39/40 (97.5%) |
+| Observed constraint violations | 0 | 0 | 0 |
+| Avg. MCP tool calls | 3.4 | 6.55 | 6.55 |
+| Avg. end-to-end latency | 105.28 ms | 307.15 ms | 306.38 ms |
+| Local LLM cost | $0 | $0 | $0 |
+| Integration/parser tests | 7/7 | 16/16 | 26/26 |
+| Safe handling | Not measured | 40/40 | 40/40 |
 
 
 ### What we learned from failures
@@ -121,8 +139,11 @@ explicitly, not as a hidden improvement to the original benchmark.
 | 34 | No safe dessert in Hyderabad at ₹150; cheapest compatible alternative is ₹184 | Asks about changing budget, no cart mutation; separate test approves ₹200 and substitute |
 
 The optional live LLM path is covered by a mocked provider-response test,
-not a real Gemini call. Re-run against the actual public Render deployment with
-the owner's API key, and report measured cost/latency separately. Evals never claim
+not a real Gemini call. Run `python evals/probe_gemini.py --base-url https://YOUR_RENDER_HOST`
+after deployment: it fails unless a valid provider function call AND positive
+token usage are observed. The evaluator separately reports valid function
+calls and fallbacks, and unknown costs as null rather than free. Re-run the
+benchmark against Render with the server-side API key. Evals never claim
 hidden-test success. All catalog allergens are *listed* allergens, not a
 real-world cross-contamination guarantee.
 
@@ -130,9 +151,12 @@ real-world cross-contamination guarantee.
 
 See DEPLOYMENT.md. Render Blueprint and Dockerfile provided, SQLite file
 mounted at /data, API key configured as secret, host/port automatically derived
-from Render. Public repo and public web service must still be created and
-verified. Browser rendering, microphones and public endpoints were not live-tested
-in this environment. No real payment or delivery services.
+from Render. The public repo exists. The public web service, real Gemini key, and
+persistent disk still require live verification. The previous Chromium smoke
+test passed; the expanded CI browser test exercises all SSE stages, a shared
+draft with two isolated browser sessions, responsive cart navigation, and
+stubbed speech API wiring (not actual microphone/speaker hardware). No real
+payment or delivery services.
 
 ## Engineering notes
 

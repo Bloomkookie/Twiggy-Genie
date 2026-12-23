@@ -21,12 +21,18 @@ class V2(unittest.IsolatedAsyncioTestCase):
                 await call(s,"clear_cart",{})
                 with self.assertRaises(ToolFailure):await call(s,"add_to_cart",{"dish_id":"D0001","quantity":7,"budget_override":3000})
                 await call(s,"set_cart_policy",{"max_total":3000})
-                await call(s,"add_to_cart",{"dish_id":"D0001","quantity":7,"budget_override":3000})
-                p=await call(s,"preview_order",{})
-                first=await call(s,"place_order",{"confirmation_id":p["confirmation_id"]})
-                self.assertTrue(first["requires_extra_confirmation"]);self.assertIsNone(first["order"])
-                final=await call(s,"place_order",{"confirmation_id":first["confirmation_id"]})
-                self.assertEqual(final["order"]["total"],2401)
+                with self.assertRaises(ToolFailure):
+                    await call(s,"add_to_cart",{"dish_id":"D0001","quantity":7,"budget_override":3000})
+                self.assertFalse((await call(s,"view_cart",{}))["items"])
+                # Explicit chat budget gives only this cart a bounded grant.
+                await call(s,"clear_cart",{})
+            self.assertEqual(chat(h,"order 7 dosa under 3000")[-1]["outcome"],"preview")
+            self.assertEqual(chat(h,"yes")[-1]["outcome"],"reconfirm")
+            self.assertEqual(chat(h,"yes")[-1]["outcome"],"placed")
+            async with connect(t) as s:
+                await call(s,"set_cart_policy",{"max_total":3000})
+                with self.assertRaises(ToolFailure):
+                    await call(s,"add_to_cart",{"dish_id":"D0001","quantity":7,"budget_override":3000})
         finally:h.close()
     async def test_concurrent_replay_and_history(self):
         h,t=client()

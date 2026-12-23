@@ -1,5 +1,5 @@
 """All mutations use the same transactional checks, regardless of caller."""
-import time,secrets,json
+import time,secrets,json,os
 from collections import Counter
 from . import store,catalog as cat
 from .models import *
@@ -76,6 +76,21 @@ def cart_from(c,uid,validate=False):
     return Cart(items=items,total=total,budget=p.budget,eta_minutes=max((i.eta_minutes for i in items),default=0),version=u["version"],over_budget=total>p.budget)
 def view(uid):
     with store.txn() as c:return cart_from(c,uid)
+def approve_spending(uid,limit):
+    """Trusted chat control plane only: call after explicit user budget or quote acceptance.
+
+    MCP callers cannot grant themselves this capability. A higher profile budget
+    can instead be set by the user in their separately authenticated profile.
+    This grant lasts for the current cart and is reset on clear/place/profile change.
+    """
+    with store.txn(True) as c:
+        u,p=store.user(c,uid)
+        pol=policy_from(c,uid)
+        if not p.budget<limit<=100000 or not pol.max_total or limit>pol.max_total:
+            raise Rejected("Invalid spending approval")
+        c.execute("UPDATE users SET budget_override=? WHERE id=?",(limit,uid))
+        store.invalidate(c,uid)
+
 def modify(uid,dish_id,quantity,replace=False,budget_override=None,remove_dish_id=None):
     if not 0<=quantity<=100:raise Rejected("Quantity must be 0–100")
     with store.txn(True) as c:
@@ -84,7 +99,8 @@ def modify(uid,dish_id,quantity,replace=False,budget_override=None,remove_dish_i
             if budget_override<p.budget or budget_override>100000:raise Rejected("Invalid budget override")
             pol=policy_from(c,uid)
             if not pol.max_total or budget_override>pol.max_total:raise Rejected("Set an explicit user-approved cart spending limit before requesting an override")
-            c.execute("UPDATE users SET budget_override=? WHERE id=?",(budget_override,uid))
+            if budget_override>(u["budget_override"] or 0):
+                raise Rejected("Higher spending limit is not authorized. Confirm the amount in Genie or update your profile budget yourself.")
         if remove_dish_id:c.execute("DELETE FROM cart WHERE user_id=? AND dish_id=?",(uid,remove_dish_id))
         if dish_id not in cat.DISHES:raise Rejected("Unknown dish")
         d=cat.DISHES[dish_id];r=cat.RESTAURANTS[d.restaurant_id]
@@ -127,10 +143,11 @@ def place(uid,confirmation_id):
         store.invalidate(c,uid)
         return Placement(order=order,message="Order placed successfully.")
 STATES=["PLACED","ACCEPTED","PREPARING","OUT_FOR_DELIVERY","DELIVERED"]
+STAGE_SECONDS=max(1,min(120,float(os.getenv("TWIGGY_STAGE_SECONDS","12"))))
 def status(row):
     if row["status"]=="CANCELLED":return "CANCELLED"
     # Demo accelerates lifecycle: 12 seconds per stage, derived from persistent timestamp.
-    return STATES[min(4,max(0,int((time.time()-row["placed_at"])/12)))]
+    return STATES[min(4,max(0,int((time.time()-row["placed_at"])/STAGE_SECONDS)))]
 def track(uid,order_id):
     with store.txn() as c:
         row=c.execute("SELECT * FROM orders WHERE id=? AND user_id=?",(order_id,uid)).fetchone()

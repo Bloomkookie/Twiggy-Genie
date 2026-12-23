@@ -2,7 +2,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
 Diet = Literal["veg","jain","eggetarian","nonveg"]
 City = Literal["Bengaluru","Mumbai","Delhi","Hyderabad","Chennai","Pune"]
-ALIASES = {"peanuts":"peanut","tree nuts":"tree_nut","tree nut":"tree_nut","nuts":"tree_nut","milk":"dairy","eggs":"egg","prawns":"shellfish","shrimp":"shellfish","wheat":"gluten","soybeans":"soy"}
+ALIASES = {"peanuts":"peanut","tree nuts":"tree_nut","tree nut":"tree_nut","nuts":"tree_nut","milk":"dairy","eggs":"egg","prawns":"shellfish","shrimp":"shellfish","wheat":"gluten","soybeans":"soy","cashew":"tree_nut","cashews":"tree_nut","almond":"tree_nut","almonds":"tree_nut","walnut":"tree_nut","walnuts":"tree_nut","pistachio":"tree_nut","pistachios":"tree_nut","groundnut":"peanut","groundnuts":"peanut","milk products":"dairy","sesame seed":"sesame"}
 def normalize_allergens(items):
     normalized=set()
     for a in items:

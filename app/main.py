@@ -14,7 +14,7 @@ mcp_app=mcp.streamable_http_app()
 async def lifespan(app):
     store.init()
     async with mcp.session_manager.run():yield
-app=FastAPI(title="Twiggy Genie",version="0.2.0",lifespan=lifespan)
+app=FastAPI(title="Twiggy Genie",version="0.3.0",lifespan=lifespan)
 # Single-instance abuse limits; generous evaluation quota supports the competition.
 # A production multi-instance service should use a shared rate limiter.
 _buckets=defaultdict(deque)

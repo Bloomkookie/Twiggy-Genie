@@ -8,9 +8,11 @@
     "safe_handling_cases": 40,
     "constraint_violations": 0,
     "average_tool_calls": 6.55,
-    "average_latency_ms": 307.15,
+    "average_latency_ms": 306.38,
     "llm_tokens": 0,
     "cost_usd": 0,
+    "llm_valid_functions": 0,
+    "llm_fallbacks": 0,
     "mode": "local deterministic parser"
   },
   "cases": [
@@ -26,9 +28,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 271.38,
+      "latency_ms": 265.24,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -43,9 +47,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 335.22,
+      "latency_ms": 336.45,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -64,9 +70,11 @@
         "accepted alternative: Medu Vada (Special)"
       ],
       "tool_calls": 8,
-      "latency_ms": 433.37,
+      "latency_ms": 380.38,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -81,9 +89,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 1,
-      "latency_ms": 62.43,
+      "latency_ms": 90.23,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -105,9 +115,11 @@
         "extra confirmation required"
       ],
       "tool_calls": 10,
-      "latency_ms": 490.8,
+      "latency_ms": 556.86,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -128,9 +140,11 @@
         "accepted alternative: Gulab Jamun (Regular)"
       ],
       "tool_calls": 8,
-      "latency_ms": 420.82,
+      "latency_ms": 360.0,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -145,9 +159,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 288.59,
+      "latency_ms": 271.82,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -162,9 +178,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 6,
-      "latency_ms": 199.87,
+      "latency_ms": 222.99,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -179,9 +197,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 289.23,
+      "latency_ms": 497.76,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -200,9 +220,11 @@
         "accepted alternative: Veg Dum Biryani (Combo)"
       ],
       "tool_calls": 9,
-      "latency_ms": 459.6,
+      "latency_ms": 522.57,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -217,9 +239,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 1,
-      "latency_ms": 99.07,
+      "latency_ms": 63.47,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -238,9 +262,11 @@
         "accepted alternative: Medu Vada (Special)"
       ],
       "tool_calls": 8,
-      "latency_ms": 488.93,
+      "latency_ms": 347.81,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -255,9 +281,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 324.43,
+      "latency_ms": 240.99,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -272,9 +300,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 298.58,
+      "latency_ms": 495.94,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -295,9 +325,11 @@
         "accepted alternative: Chicken Kathi Roll"
       ],
       "tool_calls": 8,
-      "latency_ms": 374.56,
+      "latency_ms": 404.07,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -312,9 +344,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 277.84,
+      "latency_ms": 345.65,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -333,9 +367,11 @@
         "accepted alternative: Idli Sambar (Regular)"
       ],
       "tool_calls": 9,
-      "latency_ms": 367.38,
+      "latency_ms": 463.83,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -350,9 +386,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 1,
-      "latency_ms": 80.92,
+      "latency_ms": 74.6,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -371,9 +409,11 @@
         "accepted alternative: Dabeli (Large)"
       ],
       "tool_calls": 8,
-      "latency_ms": 368.81,
+      "latency_ms": 368.58,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -394,9 +434,11 @@
         "accepted alternative: Pani Puri"
       ],
       "tool_calls": 9,
-      "latency_ms": 360.95,
+      "latency_ms": 388.16,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -411,9 +453,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 291.06,
+      "latency_ms": 279.99,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -428,9 +472,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 6,
-      "latency_ms": 215.92,
+      "latency_ms": 236.14,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -445,9 +491,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 244.74,
+      "latency_ms": 426.0,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -466,9 +514,11 @@
         "accepted alternative: Medu Vada (Special)"
       ],
       "tool_calls": 9,
-      "latency_ms": 432.99,
+      "latency_ms": 354.71,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -483,9 +533,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 1,
-      "latency_ms": 88.63,
+      "latency_ms": 155.96,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -504,9 +556,11 @@
         "accepted alternative: Dabeli"
       ],
       "tool_calls": 8,
-      "latency_ms": 382.65,
+      "latency_ms": 439.39,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -521,9 +575,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 252.31,
+      "latency_ms": 268.38,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -538,9 +594,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 246.74,
+      "latency_ms": 267.1,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -561,9 +619,11 @@
         "accepted alternative: Chicken Kathi Roll"
       ],
       "tool_calls": 8,
-      "latency_ms": 446.31,
+      "latency_ms": 362.7,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -578,9 +638,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 300.15,
+      "latency_ms": 232.5,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -599,9 +661,11 @@
         "accepted alternative: Dabeli (Large)"
       ],
       "tool_calls": 9,
-      "latency_ms": 440.18,
+      "latency_ms": 334.93,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -616,9 +680,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 1,
-      "latency_ms": 85.11,
+      "latency_ms": 63.03,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -637,9 +703,11 @@
         "accepted alternative: Pani Puri"
       ],
       "tool_calls": 8,
-      "latency_ms": 416.71,
+      "latency_ms": 313.78,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -656,9 +724,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 4,
-      "latency_ms": 239.83,
+      "latency_ms": 152.78,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -673,9 +743,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 311.82,
+      "latency_ms": 334.03,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -690,9 +762,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 6,
-      "latency_ms": 245.77,
+      "latency_ms": 283.9,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -707,9 +781,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 7,
-      "latency_ms": 313.84,
+      "latency_ms": 268.58,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -728,9 +804,11 @@
         "accepted alternative: Dabeli"
       ],
       "tool_calls": 9,
-      "latency_ms": 391.35,
+      "latency_ms": 382.66,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -745,9 +823,11 @@
       "simulated_followups": [],
       "proof": [],
       "tool_calls": 1,
-      "latency_ms": 87.22,
+      "latency_ms": 67.17,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     },
     {
@@ -766,9 +846,11 @@
         "accepted alternative: Veg Dum Biryani (Combo)"
       ],
       "tool_calls": 8,
-      "latency_ms": 559.86,
+      "latency_ms": 334.27,
       "llm_tokens": 0,
       "llm_used": false,
+      "llm_valid_functions": 0,
+      "llm_fallbacks": 0,
       "cost_usd": 0
     }
   ]

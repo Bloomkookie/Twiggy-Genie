@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from . import store
+from . import store,commerce
 from .intent import interpret,parse,number
 from .models import normalize_allergens
 MCP_URL=os.getenv("MCP_INTERNAL_URL",f"http://127.0.0.1:{os.getenv('PORT','8000')}/mcp")
@@ -57,6 +57,18 @@ def offer_state(ctx,cart,options,quantity,q,reason,swap=None,needs_budget=False)
     return ctx
 def option_text(options,n):
     return "\n".join(f"{i+1}. {summary(d,n)}" for i,d in enumerate(options[:3]))
+def choice_text(items):
+    return "\n".join(f"{i+1}. {item['name']} ({item['restaurant_name']})" for i,item in enumerate(items))
+def pick_cart_item(items,text):
+    n=re.fullmatch(r"(?:option\s*|number\s*|choose\s*)?(\d+)",text)
+    if n:
+        i=int(n.group(1))-1
+        return items[i] if 0<=i<len(items) else None
+    text=re.sub(r"^(?:the |choose |select )+","",text).strip()
+    matches=[i for i in items if text and (text in i["name"].lower() or text==i["restaurant_name"].lower())]
+    return matches[0] if len(matches)==1 else None
+def defer_cart_choice(ctx,cart,items,kind,**details):
+    ctx["cart_choice"]={"ids":[i["id"] for i in items],"version":cart["version"],"kind":kind,**details}
 async def chat(uid,token,text):
     lock=_locks.get(uid)
     if lock is None:lock=asyncio.Lock();_locks[uid]=lock
@@ -77,10 +89,12 @@ async def _chat(uid,token,text):
             yield event("order",order=result["order"])
             yield event("reply",text="Order placed! I'll keep you updated.",outcome="placed");return
         if lower in NO:
-            ctx.pop("offer",None);ctx.pop("clarification",None)
+            ctx.pop("offer",None);ctx.pop("clarification",None);ctx.pop("cart_choice",None)
             store.save_convo(uid,None,ctx)
             yield event("reply",text="Okay, I won't place an order. Your cart is still saved.",outcome="declined");return
         if "track" in lower or "where is my order" in lower or "cancel order" in lower:
+            ctx.pop("offer",None);ctx.pop("clarification",None);ctx.pop("cart_choice",None)
+            store.save_convo(uid,None,ctx)
             m=re.search(r"TG-[A-Fa-f0-9]+",text);oid=m.group(0).upper() if m else ctx.get("last_order")
             if not oid:
                 yield event("tool",name="order_history",detail="Finding your most recent order")
@@ -101,6 +115,21 @@ async def _chat(uid,token,text):
         yield event("tool",name="view_cart",detail="Reading your current cart")
         cart=await call(session,"view_cart",{})
         if not cart["items"] and not ctx.get("offer") and not ctx.get("clarification"):ctx.pop("constraints",None)
+        forced_edit=None;forced_swap=None
+        choice=ctx.pop("cart_choice",None)
+        if choice:
+            if choice["version"]!=cart["version"]:
+                store.save_convo(uid,None,ctx)
+                yield event("reply",text="Your cart changed while I was waiting. Please repeat the edit.",outcome="clarify");return
+            items=[i for i in cart["items"] if i["id"] in choice["ids"]]
+            item=pick_cart_item(items,lower)
+            if not item:
+                ctx["cart_choice"]=choice;store.save_convo(uid,None,ctx)
+                yield event("reply",text="Which of these cart dishes did you mean?\n"+choice_text(items),outcome="clarify");return
+            if choice["kind"]=="edit":
+                forced_edit=(item,choice["quantity"]);lower="";text=""
+            else:
+                forced_swap=item;text=choice["text"];lower=text.lower().strip().rstrip(".!?")
         # A choice is not an order approval. A separate preview and yes are always needed.
         offered=ctx.pop("offer",None);selector=re.fullmatch(r"(?:option\s*|choose\s*|number\s*)?([123])",lower)
         if offered and (lower in YES or selector):
@@ -127,13 +156,24 @@ async def _chat(uid,token,text):
                 edit=re.search(r"(?:make it|change (?:it|quantity) to|set quantity to)\s+(one|two|three|four|five|\d+|do|teen)",lower)
                 named_edit=re.search(r"(?:make|change)\s+(.+?)\s+(?:to\s+)?(one|two|three|four|five|\d+)$",lower)
                 remove=re.search(r"\bremove\s+(.+)",lower)
-                if edit or named_edit or remove:
-                    target=named_edit.group(1) if named_edit and not edit else remove.group(1) if remove else None
-                    matches=[i for i in cart["items"] if not target or target in i["name"].lower()]
-                    if len(matches)!=1:
-                        yield event("reply",text="Which dish would you like me to change?",outcome="clarify");return
-                    item=matches[0];n=0 if remove else number((edit or named_edit).group(1 if edit else 2))
-                    if n is None or not 0<=n<=100:yield event("reply",text="Please choose a quantity from 0 to 100.",outcome="clarify");return
+                if edit or named_edit or remove or forced_edit:
+                    if forced_edit:
+                        item,n=forced_edit
+                    else:
+                        target=named_edit.group(1) if named_edit and not edit else remove.group(1) if remove else None
+                        matches=[i for i in cart["items"] if not target or target in i["name"].lower()]
+                        n=0 if remove else number((edit or named_edit).group(1 if edit else 2))
+                        if n is None or not 0<=n<=100:
+                            yield event("reply",text="Please choose a quantity from 0 to 100.",outcome="clarify");return
+                        if len(matches)!=1:
+                            if not cart["items"]:
+                                if n:
+                                    ctx["clarification"]={"quantity":n,"explicit_quantity":True};store.save_convo(uid,None,ctx)
+                                yield event("reply",text="Your cart is empty. Which dish would you like"+(f" {n} of?" if n else " to find?"),outcome="clarify");return
+                            matches=matches or cart["items"]
+                            defer_cart_choice(ctx,cart,matches,"edit",quantity=n);store.save_convo(uid,None,ctx)
+                            yield event("reply",text="Which dish would you like me to change?\n"+choice_text(matches),outcome="clarify");return
+                        item=matches[0]
                     new_total=cart["total"]-item["line_total"]+item["price"]*n
                     cap=ctx.get("constraints",{}).get("max_price",profile.budget)
                     if new_total>cap:
@@ -156,26 +196,45 @@ async def _chat(uid,token,text):
                     yield event("reply",text="Your usual dishes, checked against your current profile:\n"+option_text(options,quantity)+"\nWhich would you like? Reply with its number.",outcome="options");return
                 else:
                     clarification=ctx.pop("clarification",{})
+                    # A bare amount is meaningful only when the previous question asked for a budget.
+                    bare=re.fullmatch(r"(?:₹|rs\.?\s*)?(\d[\d,]*)",lower)
+                    if bare and ("edit_id" in clarification or clarification.get("budget_question")):
+                        text="budget "+bare.group(1);lower=text
                     intent,usage=await interpret(text,clarification);yield event("usage",**usage)
                     q=intent.model_dump(exclude_none=True,exclude_defaults=True);q=restrict(q,ctx)
+                    if q.pop("quantity_overflow",False):
+                        yield event("reply",text="Please choose a quantity from 1 to 100 per dish.",outcome="clarify");return
                     if "edit_id" in clarification and q.get("max_price"):
                         if clarification["version"]!=cart["version"] or q["max_price"]<clarification["required"]:
-                            yield event("reply",text="The cart changed or that budget is still too low. Please give a new quantity.",outcome="clarify");return
+                            if clarification["version"]==cart["version"]:
+                                ctx["clarification"]=clarification;store.save_convo(uid,None,ctx)
+                                yield event("reply",text=f"That budget is still too low. What total budget of at least ₹{clarification['required']} should I use?",outcome="clarify");return
+                            yield event("reply",text="The cart changed. Please give a new quantity.",outcome="clarify");return
                         yield event("tool",name="set_cart_policy",detail="Saving the explicitly approved total budget")
                         await call(session,"set_cart_policy",{"max_total":q["max_price"]})
+                        if q["max_price"]>profile.budget:commerce.approve_spending(uid,q["max_price"])
                         yield event("tool",name="edit_cart",detail="Updating the requested quantity")
                         cart=await call(session,"edit_cart",{"dish_id":clarification["edit_id"],"quantity":clarification["quantity"],"budget_override":q["max_price"] if q["max_price"]>profile.budget else None})
                         save_constraints(ctx,q);quantity=0
                     else:
-                        if clarification and not "edit_id" in clarification:q={**clarification,**q}
+                        if "edit_id" in clarification:
+                            ctx["clarification"]=clarification;store.save_convo(uid,None,ctx)
+                            yield event("reply",text=f"What total budget of at least ₹{clarification['required']} should I use?",outcome="clarify");return
+                        if clarification:q={**{k:v for k,v in clarification.items() if k!="budget_question"},**q}
                         if lower in ("something nice","anything","surprise me","i am hungry","kuch accha","kuch achha"):
                             ctx["clarification"]={};store.save_convo(uid,None,ctx)
                             yield event("reply",text="What are you in the mood for — a cuisine, a dish, or a budget?",outcome="clarify");return
                         is_swap="swap" in lower or ("less spicy" in lower and cart["items"])
                         if is_swap:
-                            target=next((i for i in cart["items"] if i["name"].lower().split(" (")[0] in lower or ("paneer" in lower and "paneer" in i["name"].lower())),None)
+                            targets=[i for i in cart["items"] if i["name"].lower().split(" (")[0] in lower or ("paneer" in lower and "paneer" in i["name"].lower())]
+                            target=forced_swap or (targets[0] if len(targets)==1 else None)
                             if not target and len(cart["items"])==1:target=cart["items"][0]
-                            if not target:yield event("reply",text="Which dish should I swap?",outcome="clarify");return
+                            if not target:
+                                if not cart["items"]:
+                                    yield event("reply",text="Your cart is empty. Which dish would you like?",outcome="clarify");return
+                                matches=targets or cart["items"]
+                                defer_cart_choice(ctx,cart,matches,"swap",text=text);store.save_convo(uid,None,ctx)
+                                yield event("reply",text="Which dish should I swap?\n"+choice_text(matches),outcome="clarify");return
                             swap=target;q["quantity"]=swap["quantity"]
                             if "less spicy" in lower:q.pop("query",None);q["spice_max"]=min(2,max(0,swap["spice_level"]-1));q.pop("spice_min",None)
                         meal=next((x for x in ("breakfast","lunch","dinner","snack","nashta") if x in lower),None)
@@ -223,7 +282,7 @@ async def _chat(uid,token,text):
                                 yield event("tool",name="search_restaurants",detail="Checking whether a different budget would help")
                                 quotes=sorted(candidates(await call(session,"search_restaurants",alt)),key=lambda d:(d["price"],-d["rating"]))
                                 if quotes:
-                                    quote=quotes[0];ctx["clarification"]={**q};store.save_convo(uid,None,ctx)
+                                    quote=quotes[0];ctx["clarification"]={**q,"budget_question":True};store.save_convo(uid,None,ctx)
                                     yield event("reply",text=f"No exact safe match fits your ₹{limit} limit. The least expensive compatible alternative I found is {summary(quote,quantity)}. Would you prefer to keep your budget or explicitly increase it?",outcome="clarify");return
                             store.save_convo(uid,None,ctx)
                             yield event("reply",text="No compatible alternative is available within your constraints. Would you like to try another dish?",outcome="refused");return
@@ -247,13 +306,16 @@ async def _chat(uid,token,text):
             args={"dish_id":selected["id"],"quantity":quantity}
             name="edit_cart" if swap else "add_to_cart"
             if swap:args["remove_dish_id"]=swap["id"]
-            if new_total>profile.budget:args["budget_override"]=limit
+            if new_total>profile.budget:
+                # A quote selection or literal user budget is the sole authority to raise the cap.
+                commerce.approve_spending(uid,limit)
+                args["budget_override"]=limit
             yield event("tool",name=name,detail=f"{quantity} × {selected['name']}")
             cart=await call(session,name,args);save_constraints(ctx,q)
         yield event("cart",cart=cart)
         yield event("tool",name="preview_order",detail="Creating an expiring confirmation for this exact cart")
         preview=await call(session,"preview_order",{})
-        ctx.pop("offer",None);ctx.pop("clarification",None)
+        ctx.pop("offer",None);ctx.pop("clarification",None);ctx.pop("cart_choice",None)
         store.save_convo(uid,preview["confirmation_id"],ctx)
         label=", ".join(f"{i['quantity']} × {i['name']}" for i in cart["items"])
         note=" This exceeds your default budget or ₹2,000, so I'll ask you to confirm twice." if preview["requires_extra_confirmation"] else ""

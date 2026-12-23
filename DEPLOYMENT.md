@@ -9,37 +9,9 @@ the internal MCP URL uses PORT (Render injects it) over loopback.
 
 ## 1. Public GitHub repository
 
-Create a new empty PUBLIC repository named twiggy-genie from your own GitHub
-account after the competition unlock date. Do not initialize with a README.
-The code archive already contains a README and ARCHITECTURE.md. Check the
-competition's dataset redistribution rules before publishing data. If the
-dataset may be included, push the contained data JSON files; otherwise follow
-the authorized dataset handling instructions from the competition and do not
-publish the ZIP/data without permission.
-
-The release archive also includes a Git history bundle. To preserve all genuine development commits instead of creating a fresh single commit, use:
-
-```bash
-cd ~/Downloads
-git clone twiggy-genie-history.bundle twiggy-genie-repo
-cd twiggy-genie-repo
-git remote set-url origin https://github.com/YOUR_USERNAME/twiggy-genie.git
-git push -u origin main
-```
-
-Alternatively, on macOS after extracting the plain source folder:
-
-```bash
-cd ~/Downloads/twiggy-genie
-git init -b main
-git add .
-git commit -m "Twiggy Genie Round 2 project"
-git remote add origin https://github.com/YOUR_USERNAME/twiggy-genie.git
-git push -u origin main
-```
-
-Use GitHub's normal sign-in mechanism. Keep .env, keys, and sqlite files out of
-Git. The repository must be public for the evaluator.
+The public repository is already created after the brief unlock:
+https://github.com/Bloomkookie/Twiggy-Genie. Render should deploy the current
+main branch. Keep .env, keys, and runtime database files out of Git.
 
 ## 2. Deploy
 
@@ -73,15 +45,15 @@ curl https://YOUR_RENDER_HOST/health
 curl -X POST https://YOUR_RENDER_HOST/api/eval/token \
   -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+python evals/probe_gemini.py --base-url https://YOUR_RENDER_HOST
 python evals/run_evals.py --base-url https://YOUR_RENDER_HOST --out evals/render-results.json
 ```
 
 Use MCP Inspector from your laptop (npx @modelcontextprotocol/inspector),
 Streamable HTTP, public URL /mcp, Authorization: Bearer <token>.
 Test add, preview and place, stale/replayed confirmation, and wrong-user
-access. To ensure the live evaluation really uses Gemini, check llm_tokens and
-mode in evals/render-results.json; a fallback is not a successful live-LLM
-benchmark. Commit only the results report, not secrets or tokens.
+access. To ensure the live evaluation really uses Gemini, check llm_valid_functions, llm_fallbacks, llm_tokens and mode in
+evals/render-results.json; a fallback is not a successful live-LLM benchmark. Commit only the results report, not secrets or tokens.
 
 ## 4. Submission checklist
 
@@ -96,6 +68,6 @@ benchmark. Commit only the results report, not secrets or tokens.
 - Record actual results and one failed eval/fix in README.
 - Submit links only once the live site is verified.
 
-The source is prepared, but repository creation, Render billing/approval,
+The source and public repository are prepared, but Render billing/approval,
 secret entry and public URL verification require the project owner's accounts;
 none are represented as completed in this local build.

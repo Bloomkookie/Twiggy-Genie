@@ -34,9 +34,14 @@ $("authForm").onsubmit=async e=>{
   $("authDialog").close();if(initialInvite){$("groupInvite").value=initialInvite;openGroup();}
  }catch(error){$("authError").textContent=error.message;}
 };
-function append(kind,text){let el=document.createElement("div");el.className=kind;el.textContent=text;$("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;}
+function nearBottom(){const m=$("messages");return m.scrollHeight-m.scrollTop-m.clientHeight<90;}
+function scrollChat(){const m=$("messages");m.scrollTop=m.scrollHeight;}
+function append(kind,text){const follow=nearBottom()||kind==="message user";let el=document.createElement("div");el.className=kind;el.textContent=text;$("messages").append(el);if(follow)scrollChat();}
+$("mobileCart").onclick=()=>$("cartPanel").scrollIntoView({behavior:"smooth",block:"start"});
+$("backToChat").onclick=()=>{document.querySelector(".chat").scrollIntoView({behavior:"smooth",block:"start"});scrollChat();};
+window.addEventListener("resize",()=>requestAnimationFrame(scrollChat));
 function renderCart(c){
- $("cartCount").textContent=c.items.reduce((n,i)=>n+i.quantity,0);
+ const count=c.items.reduce((n,i)=>n+i.quantity,0);$("cartCount").textContent=count;$("mobileCart").textContent=count?"Cart · ₹"+c.total:"Cart · 0";
  $("cartItems").innerHTML=c.items.length?c.items.map(i=>'<div class="line-item"><div class="dish-icon">🍽</div><div><h3>'+esc(i.name)+'</h3><p>'+esc(i.restaurant_name)+' · '+esc(i.veg_type)+'</p><strong>₹'+i.line_total+'</strong></div><span class="quantity">× '+i.quantity+'</span></div>').join(""):'<div class="empty"><span>🛍</span><h3>Nothing in your cart yet</h3><p>Your selections will appear here.</p></div>';
  $("cartSummary").classList.toggle("hidden",!c.items.length);$("eta").textContent=c.eta_minutes+" min";$("total").textContent="₹"+c.total;$("confirm").disabled=!awaiting||busy;
 }
@@ -47,7 +52,7 @@ async function readSSE(response,handler){
 }
 async function send(message){
  if(!message.trim()||busy)return;if(!token){showProfile();return;}
- busy=true;awaiting=false;$("send").disabled=true;$("confirm").disabled=true;append("message user",message);$("message").value="";
+ busy=true;awaiting=false;document.querySelectorAll(".option-list button").forEach(b=>b.disabled=true);$("send").disabled=true;$("confirm").disabled=true;append("message user",message);$("message").value="";
  try{
   const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({message})});
   await readSSE(r,e=>{
@@ -71,7 +76,7 @@ async function track(id){
 $("chatForm").onsubmit=e=>{e.preventDefault();send($("message").value)};
 $("confirm").onclick=()=>send("yes");
 document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>send(b.dataset.prompt));
-$("mic").onclick=()=>{const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Speech){append("message bot","Voice input is not supported in this browser.");return;}const rec=new Speech();rec.lang="en-IN";rec.onresult=e=>{$("message").value=e.results[0][0].transcript;$("message").focus()};rec.onerror=()=>append("message bot","Voice input could not start.");rec.start();};
+$("mic").onclick=()=>{const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Speech){append("message bot","Voice input is not supported in this browser.");return;}const rec=new Speech();rec.lang="en-IN";rec.onresult=e=>{$("message").value=e.results[0][0].transcript;$("message").focus()};rec.onerror=()=>append("message bot","Voice input could not start. Check microphone permissions.");try{rec.start()}catch{append("message bot","Voice input is unavailable. You can type your request instead.")}};
 $("useLocation").onclick=()=>{
  if(!navigator.geolocation){$("authError").textContent="Location isn't supported in this browser.";return;}
  navigator.geolocation.getCurrentPosition(pos=>{$("lat").value=pos.coords.latitude.toFixed(5);$("lng").value=pos.coords.longitude.toFixed(5);$("authError").textContent="Coordinates captured. Check the selected delivery city.";},()=>{$("authError").textContent="Location unavailable. You can enter approximate delivery coordinates manually.";},{timeout:10000});
@@ -84,7 +89,7 @@ $("speakToggle").onclick=()=>{if(!window.speechSynthesis){append("message bot","
 function renderOptions(options,quantity){
  const wrap=document.createElement("div");wrap.className="option-list";
  options.forEach((d,i)=>{const b=document.createElement("button");b.className="option-card";b.innerHTML='<strong>'+esc(d.name)+'</strong><span>'+esc(d.restaurant_name)+' · '+d.eta_minutes+' min</span><span>₹'+d.price*quantity+' · Choose '+(i+1)+'</span>';b.onclick=()=>{if(busy)return;wrap.querySelectorAll("button").forEach(x=>x.disabled=true);send("option "+(i+1));};wrap.append(b);});
- $("messages").append(wrap);$("messages").scrollTop=$("messages").scrollHeight;
+ const follow=nearBottom();$("messages").append(wrap);if(follow)scrollChat();
 }
 $("review").onclick=()=>send("preview cart");$("clearCart").onclick=()=>send("clear cart");
 function groupError(err){$("groupError").textContent=err.message||String(err);}

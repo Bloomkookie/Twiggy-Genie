@@ -59,8 +59,8 @@ price × quantity, in INR.
   independent proof that a person clicked yes.
 - Profile changes clear the cart and invalidate approval. The optional override
   input is for explicitly requested higher spend; over-budget orders require
-  a second confirmation. An untrusted MCP client could claim an override, so
-  production requires a user-side approval channel for overriding default limits.
+  a second confirmation. Since v0.3, untrusted MCP clients cannot grant their
+  own override: the explicit user budget/quote is authorized by Genie separately.
 
 ## Agent decisions
 
@@ -100,8 +100,8 @@ and transcript.
 
 A cart-level policy table binds additional diet, listed allergens, max_total
 and max_eta to a user. Every cart mutation and final placement validates it.
-A caller must set an explicitly requested spending limit before asking for
-a budget override, and any override/total above ₹2,000 triggers staged consent.
+A requested spending cap is distinct from the authorized budget grant (v0.3).
+Any total above the profile budget or ₹2,000 triggers staged consent.
 Clear-cart and profile updates reset the temporary policy (not saved profile).
 The policy may become stricter even if an attempted add fails; user may clear
 and begin again. Both external MCP clients and Genie share this enforcement.
@@ -134,7 +134,26 @@ benchmark uses no model key. Render's default model is configurable and
 the live provider call has not yet been made.
 
 Rate limits on login/signup/eval-token/chat are process-local and deliberately
-generous for evaluation. Remaining risks include malicious clients falsely
-claiming an explicit higher budget, an open eval endpoint subject to abuse,
+generous for evaluation. Remaining risks include an open eval endpoint subject to abuse,
 browser-local bearer token storage, and external-client user approval not
 independently attested beyond the required confirmation sequence.
+
+## v0.3 safety and verification additions
+
+- Separate request caps from spending grants: MCP tool arguments alone cannot
+  elevate the default profile spending authority. The trusted Genie orchestration
+  grants a bounded cart-session limit only for an explicit budget statement or
+  acceptance of a quoted option. This is a control-plane operation, not an MCP
+  tool exposed to arbitrary assistants. Final two-stage confirmation remains
+  mandatory for high totals and over-profile carts. Text is not cryptographic
+  evidence of a human; external clients must obtain human consent.
+- Ambiguous edits store the operation, matching cart item IDs and cart version.
+  A subsequent numbered or named selection edits that exact item. Stale choices
+  fail without mutation, empty cart quantity requests retain context, and
+  unrelated tracking revokes pending placement consent.
+- The independent benchmark verifies original catalogue fields, exact requested
+  category/quantity, selected quotes, order snapshots and actual persisted orders.
+  Provider response success is distinct from a validated Gemini tool invocation.
+- The accelerated CI-only simulator clock (`TWIGGY_STAGE_SECONDS=2`) verifies
+  the SSE lifecycle with no production change (default 12 seconds per stage).
+  Speech tests stub the browser APIs; actual hardware needs a manual live test.

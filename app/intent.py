@@ -22,11 +22,12 @@ class Intent(BaseModel):
     quantity:int=Field(default=1,ge=1,le=100)
     restaurant_name:str|None=Field(default=None,max_length=100)
     explicit_quantity:bool=False
+    quantity_overflow:bool=False
     browse:bool=False
 CUISINES={"chinese":"Chinese","south indian":"South Indian","north indian":"North Indian","street food":"Street Food","dessert":"Desserts","sweet":"Desserts","mithai":"Desserts","seafood":"Seafood","healthy":"Healthy","biryani":"Biryani"}
 # Only names, no restaurant descriptions, are used as a lexical vocabulary.
 NAMES=sorted({d.name.split(" (")[0].lower() for d in DISHES.values()}|{"chicken biryani","paneer tikka","fried rice","chole","pizza","idli","samosa","paneer","dosa","biryani","rice","dal","noodles","burger","sandwich","paratha"},key=lambda x:(-len(x),x))
-ALLERGENS={"tree nuts":"tree_nut","tree nut":"tree_nut","peanuts":"peanut","peanut":"peanut","dairy":"dairy","milk":"dairy","gluten":"gluten","wheat":"gluten","soy":"soy","shellfish":"shellfish","nuts":"nuts","egg":"egg","eggs":"egg"}
+ALLERGENS={"tree nuts":"tree_nut","tree nut":"tree_nut","peanuts":"peanut","peanut":"peanut","dairy":"dairy","milk":"dairy","gluten":"gluten","wheat":"gluten","soy":"soy","shellfish":"shellfish","nuts":"nuts","egg":"egg","eggs":"egg","groundnuts":"peanut","groundnut":"peanut","cashews":"tree_nut","cashew":"tree_nut","almonds":"tree_nut","almond":"tree_nut","walnuts":"tree_nut","walnut":"tree_nut","pistachios":"tree_nut","pistachio":"tree_nut","prawns":"shellfish","shrimp":"shellfish"}
 NUMBERS={"one":1,"two":2,"three":3,"four":4,"five":5,"ek":1,"do":2,"teen":3,"char":4,"paanch":5,"zero":0}
 def number(s):return int(s) if s.isdigit() else NUMBERS.get(s)
 def parse(text):
@@ -58,16 +59,17 @@ def parse(text):
         if re.search(r"\b"+re.escape(dish)+r"s?\b",t):q["query"]=dish;break
     m=re.search(r"\b(?:order|get me|add|need|want|mujhe)\s+(\d+|one|two|three|four|five|ek|do|teen)\b",t)
     if not m:m=re.search(r"\bfor\s+(\d+|one|two|three|four|five)\b",t)
-    if m and number(m.group(1)) is not None:q["quantity"]=min(100,max(1,number(m.group(1))));q["explicit_quantity"]=True
-    # Avoid interpreting a budget as a quantity in “order 300 rupees ...”.
-    if q.get("quantity",0)>100:q.pop("quantity",None);q.pop("explicit_quantity",None)
+    if m and number(m.group(1)) is not None:q["quantity"]=min(100,max(1,number(m.group(1))));q["explicit_quantity"]=True;q["quantity_overflow"]=number(m.group(1))>100 or number(m.group(1))<1
+    # Avoid interpreting a monetary amount as a quantity.
+    if m and re.match(r"\s*(?:rupees?|rs\.?\b|₹|ke andar|tak|budget)",t[m.end():]):
+        q.pop("quantity",None);q.pop("explicit_quantity",None);q.pop("quantity_overflow",None)
     m=re.search(r"\bfrom\s+(.+?)(?:,|\bwhatever\b|\bunder\b|$)",text,re.I)
     if m:q["restaurant_name"]=m.group(1).strip()
     q["browse"]=bool(re.search(r"\b(?:suggest|recommend|show|options|what can i)\b",t) and not re.search(r"\b(?:order|add|get me)\b",t))
     return Intent.model_validate(q)
 async def interpret(text,context):
     local=parse(text);key=os.getenv("LLM_API_KEY")
-    empty={"input_tokens":0,"output_tokens":0,"tokens":0,"llm":False,"cost_usd":0}
+    empty={"input_tokens":0,"output_tokens":0,"tokens":0,"llm":False,"llm_function_valid":False,"cost_usd":0}
     if not key:return local,empty
     schema=Intent.model_json_schema()
     schema.pop("title",None)
@@ -93,10 +95,10 @@ async def interpret(text,context):
         cost=None
         if os.getenv("LLM_INPUT_USD_PER_MILLION") and os.getenv("LLM_OUTPUT_USD_PER_MILLION"):
             cost=(inp*float(os.environ["LLM_INPUT_USD_PER_MILLION"])+out*float(os.environ["LLM_OUTPUT_USD_PER_MILLION"]))/1e6
-        metrics={"input_tokens":inp,"output_tokens":out,"tokens":usage.get("total_tokens",inp+out),"llm":True,"cost_usd":cost}
+        metrics={"input_tokens":inp,"output_tokens":out,"tokens":usage.get("total_tokens",inp+out),"llm":True,"llm_function_valid":False,"cost_usd":cost,"model":j.get("model") or os.getenv("LLM_MODEL","gemini-3.5-flash-lite")}
         try:
             raw=j["choices"][0]["message"]["tool_calls"][0]["function"]
-            if raw["name"]!="propose_food_preferences":return local,metrics
+            if raw["name"]!="propose_food_preferences":return local,{**metrics,"llm_fallback":True,"fallback_reason":"unexpected_function"}
             model=Intent.model_validate_json(raw["arguments"])
             merged=model.model_dump(exclude_none=True)
             # Prefer deterministic extraction of explicit constraints over model guesses.
@@ -105,6 +107,8 @@ async def interpret(text,context):
             # A model-inferred budget or quantity cannot grant spending authority.
             if not local.max_price:merged.pop("max_price",None)
             if not local.explicit_quantity:merged["quantity"]=1;merged["explicit_quantity"]=False
-            return Intent.model_validate(merged),metrics
-        except (KeyError,IndexError,ValueError,TypeError):return local,metrics
-    except Exception:return local,{**empty,"llm_fallback":True}
+            merged["quantity_overflow"]=local.quantity_overflow
+            return Intent.model_validate(merged),{**metrics,"llm_function_valid":True}
+        except (KeyError,IndexError,ValueError,TypeError):return local,{**metrics,"llm_fallback":True,"fallback_reason":"invalid_or_missing_function"}
+    except httpx.HTTPStatusError as exc:return local,{**empty,"llm_fallback":True,"fallback_reason":f"provider_http_{exc.response.status_code}","cost_usd":None}
+    except Exception:return local,{**empty,"llm_fallback":True,"fallback_reason":"provider_unavailable","cost_usd":None}

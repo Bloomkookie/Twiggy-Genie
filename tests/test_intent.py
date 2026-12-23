@@ -18,8 +18,17 @@ class IntentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.max_price,300)
         self.assertEqual(result.quantity,1)
         self.assertEqual(set(result.allergens),{"peanut","dairy"})
-        self.assertTrue(usage["llm"]);self.assertEqual(usage["tokens"],140)
+        self.assertTrue(usage["llm"]);self.assertTrue(usage["llm_function_valid"]);self.assertEqual(usage["tokens"],140)
         self.assertAlmostEqual(usage["cost_usd"],0.00013)
+    async def test_failed_provider_is_not_live_success(self):
+        real=httpx.AsyncClient
+        def factory(*args,**kwargs):
+            return real(transport=httpx.MockTransport(lambda request:httpx.Response(401,json={"error":"invalid"})),*args,**kwargs)
+        with patch.dict(os.environ,{"LLM_API_KEY":"test-secret"}),patch("app.intent.httpx.AsyncClient",factory):
+            intent,usage=await interpret("dosa under 300",{})
+        self.assertEqual(intent.query,"dosa");self.assertFalse(usage["llm_function_valid"])
+        self.assertTrue(usage["llm_fallback"]);self.assertIsNone(usage["cost_usd"])
+        self.assertEqual(usage["fallback_reason"],"provider_http_401")
     def test_hinglish_and_nut_alias(self):
         parsed=parse("300 ke andar kuch teekha veg bina nuts")
         self.assertEqual(parsed.max_price,300)
