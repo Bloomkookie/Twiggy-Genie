@@ -64,7 +64,11 @@ evals/render-results.json; a fallback is not a successful live-LLM benchmark. Co
 - Test 2 different accounts; no cross-user cart/order access.
 - Enable Gemini key only in server environment. Confirm model usage.
 - Test group invites with two browser profiles, voice input/output in a supported
-  browser and time-of-day recommendations.
+  browser and time-of-day recommendations. In Chrome on your physical device,
+  use Genie's **Test voice** dialog, confirm the sample transcript and audible
+  playback, then copy the report. Also dictate a normal food request using the
+  microphone button, check that it isn't submitted until Send, and enable
+  spoken replies. CI mock speech tests alone do not count as hardware verification.
 - Record actual results and one failed eval/fix in README.
 - Submit links only once the live site is verified.
 

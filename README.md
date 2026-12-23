@@ -89,6 +89,12 @@ cryptographically prove a human pressed yes.
 - Time-of-day recommendations according to IST.
 - Browser speech recognition and text-to-speech. Voice input requires a supported
   browser and permission; output is opt-in. No audio is auto-submitted.
+  **Test voice** in Genie's chat header opens a dedicated device check: say the
+  sample phrase, verify the transcript, play a test phrase, and confirm that
+  you personally heard it. Copy the report for manual verification. No test
+  recording/transcript is sent to Twiggy's server; the browser may use its own
+  speech service. CI exercises this UI with stubbed speech APIs and is not
+  evidence of a real microphone or speaker test.
 - Optional coordinates in profile or user-consented browser geolocation for
   distance-based ETA; without coordinates, city-centre approximation is labelled.
 

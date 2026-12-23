@@ -76,16 +76,50 @@ async function track(id){
 $("chatForm").onsubmit=e=>{e.preventDefault();send($("message").value)};
 $("confirm").onclick=()=>send("yes");
 document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>send(b.dataset.prompt));
-$("mic").onclick=()=>{const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Speech){append("message bot","Voice input is not supported in this browser.");return;}const rec=new Speech();rec.lang="en-IN";rec.onresult=e=>{$("message").value=e.results[0][0].transcript;$("message").focus()};rec.onerror=()=>append("message bot","Voice input could not start. Check microphone permissions.");try{rec.start()}catch{append("message bot","Voice input is unavailable. You can type your request instead.")}};
+let recognition=null, utteranceRef=null;
+function stopRecognition(){
+ const rec=recognition;recognition=null;
+ if(rec){try{rec.abort()}catch{}}
+}
+function recognizeVoice({onResult,onStart=()=>{},onError=()=>{},onEnd=()=>{}}){
+ const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!Speech){onError("unsupported");return false;}
+ if(recognition){onError("busy");return false;}
+ const rec=new Speech();recognition=rec;rec.lang="en-IN";rec.continuous=false;rec.interimResults=false;rec.maxAlternatives=1;
+ rec.onstart=()=>{if(recognition===rec)onStart()};
+ rec.onresult=e=>{if(recognition===rec){const text=e.results[0][0].transcript.trim();if(text)onResult(text);}};
+ rec.onerror=e=>{if(recognition===rec){recognition=null;onError(e.error||"unknown");onEnd();}};
+ rec.onend=()=>{if(recognition===rec){recognition=null;onEnd();}};
+ try{rec.start();return true}catch{recognition=null;onError("unavailable");onEnd();return false}
+}
+function voiceError(code){
+ return ({unsupported:"Speech recognition is not supported. Try Chrome or Edge.",busy:"A microphone test is already running.", "not-allowed":"Microphone access denied. Allow access for this site in your browser settings.", "service-not-allowed":"Speech recognition service unavailable or blocked.", "audio-capture":"No microphone detected. Check your device input settings.", "no-speech":"No speech detected. Try again closer to the microphone.",network:"Speech recognition network error. Check your connection.",aborted:"Microphone check cancelled."})[code]||"Speech recognition could not start. Try again or type your request.";
+}
+$("mic").onclick=()=>recognizeVoice({
+ onStart:()=>{$("mic").setAttribute("aria-label","Listening");$("mic").title="Listening…";},
+ onResult:text=>{$("message").value=text;$("message").focus();},
+ onError:code=>append("message bot",voiceError(code)),
+ onEnd:()=>{$("mic").setAttribute("aria-label","Voice input");$("mic").title="Voice input";}
+});
 $("useLocation").onclick=()=>{
  if(!navigator.geolocation){$("authError").textContent="Location isn't supported in this browser.";return;}
  navigator.geolocation.getCurrentPosition(pos=>{$("lat").value=pos.coords.latitude.toFixed(5);$("lng").value=pos.coords.longitude.toFixed(5);$("authError").textContent="Coordinates captured. Check the selected delivery city.";},()=>{$("authError").textContent="Location unavailable. You can enter approximate delivery coordinates manually.";},{timeout:10000});
 };
-function speak(text){
- if(!speakEnabled||!window.speechSynthesis)return;
- speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(text);utterance.lang="en-IN";utterance.rate=1;speechSynthesis.speak(utterance);
+function stopSpeech(){
+ if(window.speechSynthesis)window.speechSynthesis.cancel();
+ utteranceRef=null;
 }
-$("speakToggle").onclick=()=>{if(!window.speechSynthesis){append("message bot","Voice output isn't supported by this browser.");return;}speakEnabled=!speakEnabled;$("speakToggle").setAttribute("aria-pressed",String(speakEnabled));$("speakToggle").textContent=speakEnabled?"🔊 Voice on":"🔈 Voice off";if(!speakEnabled)speechSynthesis.cancel();};
+function speakText(text,{onStart=()=>{},onEnd=()=>{},onError=()=>{}}={}){
+ if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){onError("unsupported");return false}
+ stopSpeech();
+ const u=new SpeechSynthesisUtterance(text);utteranceRef=u;u.lang="en-IN";u.rate=1;
+ u.onstart=()=>{if(utteranceRef===u)onStart()};
+ u.onend=()=>{if(utteranceRef===u){utteranceRef=null;onEnd()}};
+ u.onerror=e=>{if(utteranceRef===u){utteranceRef=null;onError(e.error||"unknown")}};
+ try{speechSynthesis.speak(u);return true}catch{utteranceRef=null;onError("unavailable");return false}
+}
+function speak(text){if(speakEnabled&&!$("voiceDialog").open)speakText(text);}
+$("speakToggle").onclick=()=>{if(!window.speechSynthesis){append("message bot","Voice output isn't supported by this browser.");return;}speakEnabled=!speakEnabled;$("speakToggle").setAttribute("aria-pressed",String(speakEnabled));$("speakToggle").textContent=speakEnabled?"🔊 Voice on":"🔈 Voice off";if(!speakEnabled)stopSpeech();};
 function renderOptions(options,quantity){
  const wrap=document.createElement("div");wrap.className="option-list";
  options.forEach((d,i)=>{const b=document.createElement("button");b.className="option-card";b.innerHTML='<strong>'+esc(d.name)+'</strong><span>'+esc(d.restaurant_name)+' · '+d.eta_minutes+' min</span><span>₹'+d.price*quantity+' · Choose '+(i+1)+'</span>';b.onclick=()=>{if(busy)return;wrap.querySelectorAll("button").forEach(x=>x.disabled=true);send("option "+(i+1));};wrap.append(b);});

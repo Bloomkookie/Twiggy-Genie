@@ -23,3 +23,21 @@
   .composer{padding-bottom:max(10px,env(safe-area-inset-bottom))}
   .inputWrap input{font-size:16px}
 }
+
+/* Real-device diagnostics: no server-side recording or automatic order submission. */
+#voiceDialog{width:min(500px,calc(100vw - 24px));max-height:90dvh;overflow:auto}
+.voice-test-section{margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:13px}
+.voice-test-section h3{font-size:16px;margin:0 0 8px}
+.voice-test-section p{font-size:13px;line-height:1.55;margin:8px 0}
+.voice-test-section .secondary{margin-top:4px}
+.voice-status{font-weight:600;color:var(--muted)}
+.voice-status[data-state="pass"]{color:var(--green)}
+.voice-status[data-state="fail"]{color:#aa302c}
+.voice-transcript{padding:10px;background:#edf4e9;border-radius:8px;overflow-wrap:anywhere}
+.voice-summary{font-weight:600;font-size:14px;padding:10px;background:#f7f8f3;border-radius:8px}
+#voiceCheck{font-size:12px;white-space:nowrap}
+@media(max-width:600px){
+ .chat-header{flex-wrap:wrap;row-gap:6px}
+ #voiceCheck{font-size:11px;padding:6px}
+ #voiceDialog{padding:16px}
+}

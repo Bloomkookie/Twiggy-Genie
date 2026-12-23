@@ -19,14 +19,43 @@ with sync_playwright() as p:
     page=context.new_page()
     # A controlled stand-in for the browser speech APIs tests UI wiring only.
     page.add_init_script("""window.__spoken=[];
+        window.__micTurns=0;window.__micFail=false;
         Object.defineProperty(window,'SpeechRecognition',{value:class {
-          start(){this.onresult({results:[[{transcript:'Find spicy food under 300'}]]});}
+          start(){if(window.__micFail){this.onerror?.({error:'not-allowed'});return;}
+            this.onstart?.();const transcript=window.__micTurns++===0?'Order two masala dosas':'Find spicy food under 300';
+            this.onresult({results:[[{transcript}]]});this.onend?.();}
+          abort(){this.onend?.();}
         }});
         Object.defineProperty(window,'speechSynthesis',{value:{
-          speak(u){window.__spoken.push(u.text);},cancel(){}
+          speak(u){window.__spoken.push(u.text);u.onstart?.();u.onend?.();},cancel(){}
         }});""")
     page.goto(BASE);demo(page,"peanut")
     page.screenshot(path=OUT/"01-home.png",full_page=True)
+    # UI wiring test only: real device checks require the user's physical input and output.
+    page.locator("#voiceCheck").click()
+    expect(page.locator("#voiceDialog")).to_be_visible()
+    page.evaluate("window.__micFail=true")
+    page.locator("#voiceMicTest").click()
+    expect(page.locator("#voiceMicStatus")).to_contain_text("Microphone access denied")
+    page.evaluate("window.__micFail=false")
+    page.locator("#voiceMicTest").click()
+    expect(page.locator("#voiceTranscript")).to_contain_text("Order two masala dosas")
+    expect(page.locator("#voiceSummary")).not_to_contain_text("verified by you")
+    page.locator("#voiceMicConfirm").click()
+    page.locator("#voiceSpeakerTest").click()
+    expect(page.locator("#voiceSpeakerStatus")).to_contain_text("Playback finished")
+    expect(page.locator("#voiceSummary")).not_to_contain_text("verified by you")
+    page.locator("#voiceSpeakerFail").click()
+    expect(page.locator("#voiceSpeakerStatus")).to_contain_text("not audible")
+    page.locator("#voiceSpeakerTest").click()
+    page.locator("#voiceSpeakerConfirm").click()
+    expect(page.locator("#voiceSummary")).to_contain_text("verified by you")
+    page.locator("#voiceCopy").click()
+    expect(page.locator("#voiceReport")).to_contain_text("Report copied")
+    assert "Microphone: confirmed" in page.evaluate("navigator.clipboard.readText()")
+    expect(page.locator(".message.user")).to_have_count(0)
+    page.screenshot(path=OUT/"00-voice-check-mocked.png",full_page=True)
+    page.locator("#voiceClose").click()
     page.locator("#mic").click()
     expect(page.locator("#message")).to_have_value("Find spicy food under 300")
     expect(page.locator(".message.user")).to_have_count(0)
@@ -36,7 +65,7 @@ with sync_playwright() as p:
     expect(page.locator("#confirm")).to_be_visible()
     total=page.locator("#total").inner_text()
     assert 0<float(total.replace("₹","").replace(",",""))<=300,total
-    assert page.evaluate("window.__spoken.length")>=1
+    assert page.evaluate("window.__spoken.length")>=3
     expect(page.locator("#tracking")).not_to_be_visible()
     page.screenshot(path=OUT/"02-preview.png",full_page=True)
     page.set_viewport_size({"width":390,"height":844})
@@ -75,5 +104,5 @@ with sync_playwright() as p:
     expect(page.locator("#confirm")).to_be_enabled(timeout=30000)
     expect(page.locator("#cartCount")).to_have_text("1")
     page.screenshot(path=OUT/"06-group-preview.png",full_page=True)
-    print("PASS: cart preview, mobile layout, stubbed voice input/output, all SSE stages, two isolated browser profiles, shared invite and group import.")
+    print("PASS: cart preview, mobile layout, voice diagnostic including denial/inaudible cases (stubbed APIs ONLY), all SSE stages, two isolated browser profiles, shared invite and group import.")
     browser.close()
