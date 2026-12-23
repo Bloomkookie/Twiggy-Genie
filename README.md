@@ -14,6 +14,19 @@ owner-side setup and public verification.
 
 ## Quick start (Mac or Linux)
 
+**One-command Mac setup:** from the extracted project folder or a Git clone:
+
+```bash
+bash start-mac.command
+```
+
+Keep the Terminal window open and wait until Uvicorn reports that startup
+is complete, then visit http://127.0.0.1:8000. If port 8000 is busy, run
+`PORT=8001 bash start-mac.command` and open http://127.0.0.1:8001 instead.
+This creates a virtual environment, installs dependencies, and sets the
+matching internal MCP address. An LLM key is not required for local use.
+
+
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
