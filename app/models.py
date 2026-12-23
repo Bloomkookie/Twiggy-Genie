@@ -1,5 +1,5 @@
 from typing import Literal
-from pydantic import BaseModel, Field, field_validator, ConfigDict
+from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
 Diet = Literal["veg","jain","eggetarian","nonveg"]
 City = Literal["Bengaluru","Mumbai","Delhi","Hyderabad","Chennai","Pune"]
 ALIASES = {"peanuts":"peanut","tree nuts":"tree_nut","tree nut":"tree_nut","nuts":"tree_nut","milk":"dairy","eggs":"egg","prawns":"shellfish","shrimp":"shellfish","wheat":"gluten","soybeans":"soy"}
@@ -22,6 +22,10 @@ class Profile(BaseModel):
     @field_validator("allergens")
     @classmethod
     def normalize(cls,v): return normalize_allergens(v)
+    @model_validator(mode="after")
+    def paired_coordinates(self):
+        if (self.lat is None)!=(self.lng is None):raise ValueError("Provide both latitude and longitude, or neither")
+        return self
 class Signup(Profile):
     address: str=Field(min_length=3,max_length=300)
     email: str=Field(min_length=5,max_length=254)
@@ -75,3 +79,21 @@ class Placement(BaseModel):
     confirmation_id:str|None=None
     requires_extra_confirmation:bool=False
     message:str
+
+class CartPolicy(BaseModel):
+    """Additional constraints supplied by the user for the current cart."""
+    allergens: list[str]=Field(default_factory=list,max_length=30)
+    diet: Diet|None=None
+    max_total: int|None=Field(default=None,ge=1,le=100000)
+    max_eta: int|None=Field(default=None,ge=1,le=180)
+    @field_validator("allergens")
+    @classmethod
+    def normalize(cls,v):return normalize_allergens(v)
+
+class UsualItem(BaseModel):
+    dish:DishResult
+    restaurant_name:str
+    times_ordered:int
+
+class OrderHistory(BaseModel):
+    orders:list[Order]

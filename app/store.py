@@ -32,6 +32,10 @@ def init():
         CREATE TABLE IF NOT EXISTS cart(user_id TEXT REFERENCES users(id),dish_id TEXT NOT NULL,quantity INTEGER CHECK(quantity BETWEEN 1 AND 100),PRIMARY KEY(user_id,dish_id));
         CREATE TABLE IF NOT EXISTS confirmations(hash TEXT PRIMARY KEY,user_id TEXT REFERENCES users(id),version INTEGER NOT NULL,total INTEGER NOT NULL,expires INTEGER NOT NULL,stage INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,user_id TEXT REFERENCES users(id),snapshot TEXT NOT NULL,placed_at REAL,status TEXT NOT NULL DEFAULT 'PLACED');
+        CREATE TABLE IF NOT EXISTS cart_policies(user_id TEXT PRIMARY KEY REFERENCES users(id),policy TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS groups(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),invite_hash TEXT UNIQUE NOT NULL,created REAL NOT NULL,closed INTEGER NOT NULL DEFAULT 0,title TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS group_members(group_id TEXT REFERENCES groups(id),user_id TEXT REFERENCES users(id),PRIMARY KEY(group_id,user_id));
+        CREATE TABLE IF NOT EXISTS group_items(group_id TEXT REFERENCES groups(id),user_id TEXT REFERENCES users(id),dish_id TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 100),PRIMARY KEY(group_id,user_id,dish_id));
         CREATE TABLE IF NOT EXISTS conversations(user_id TEXT PRIMARY KEY REFERENCES users(id),pending TEXT,context TEXT NOT NULL DEFAULT '{}');
         """)
     finally: c.close()
@@ -74,6 +78,8 @@ def update_profile(uid,p):
     with txn(True) as c:
         c.execute("UPDATE users SET profile=?,budget_override=NULL WHERE id=?",(p.model_dump_json(),uid))
         c.execute("DELETE FROM cart WHERE user_id=?",(uid,))
+        c.execute("DELETE FROM cart_policies WHERE user_id=?",(uid,))
+        c.execute("DELETE FROM conversations WHERE user_id=?",(uid,))
         invalidate(c,uid)
 def convo(uid):
     with txn() as c:
