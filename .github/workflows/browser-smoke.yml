@@ -1,0 +1,57 @@
+name: Browser smoke test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Local browser ordering flow
+        env:
+          TWIGGY_DB: /tmp/twiggy-browser.sqlite
+        run: |
+          mkdir -p browser-evidence
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 > browser-evidence/server.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 1; done
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page(viewport={"width": 1440, "height": 960})
+              page.goto('http://127.0.0.1:8000')
+              page.locator('#demoTab').click()
+              page.locator('#allergens').fill('peanut')
+              page.locator('#authSubmit').click()
+              expect(page.locator('#authDialog')).not_to_be_visible(timeout=15000)
+              page.screenshot(path='browser-evidence/01-home.png', full_page=True)
+              page.locator('#message').fill('Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I am vegetarian')
+              page.locator('#send').click()
+              expect(page.locator('#confirm')).to_be_enabled(timeout=30000)
+              expect(page.locator('#confirm')).to_be_visible()
+              total = page.locator('#total').inner_text()
+              assert 0 < float(total.replace('₹','').replace(',','')) <= 300, total
+              expect(page.locator('#tracking')).not_to_be_visible()
+              page.screenshot(path='browser-evidence/02-preview.png', full_page=True)
+              page.locator('#confirm').click()
+              expect(page.locator('#tracking')).to_be_visible(timeout=30000)
+              expect(page.locator('#tracking')).to_contain_text('Order TG-')
+              page.screenshot(path='browser-evidence/03-order.png', full_page=True)
+              page.set_viewport_size({"width": 390, "height": 844})
+              page.screenshot(path='browser-evidence/04-mobile.png', full_page=True)
+              print(f'Browser smoke passed: demo auth, chat, cart total {total}, explicit confirmation, tracking and responsive viewport')
+              browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: twiggy-local-browser-evidence
+          path: browser-evidence/
+          retention-days: 7
