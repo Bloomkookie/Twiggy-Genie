@@ -104,8 +104,9 @@ explicitly, not as a hidden improvement to the original benchmark.
 | Resolved including simulated alternatives | 34/40 | 39/40 (97.5%) |
 | Observed constraint violations | 0 | 0 |
 | Avg. MCP tool calls | 3.4 | 6.55 |
-| Avg. end-to-end latency | 105.28 ms | 250.01 ms |
+| Avg. end-to-end latency | 105.28 ms | 307.15 ms |
 | Local LLM cost | $0 | $0 |
+| Integration/parser tests | 7/7 | 16/16 |
 | Safe handling | Not measured | 40/40 |
 
 

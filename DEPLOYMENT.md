@@ -17,7 +17,17 @@ dataset may be included, push the contained data JSON files; otherwise follow
 the authorized dataset handling instructions from the competition and do not
 publish the ZIP/data without permission.
 
-On macOS after extracting:
+The release archive also includes a Git history bundle. To preserve all genuine development commits instead of creating a fresh single commit, use:
+
+```bash
+cd ~/Downloads
+git clone twiggy-genie-history.bundle twiggy-genie-repo
+cd twiggy-genie-repo
+git remote set-url origin https://github.com/YOUR_USERNAME/twiggy-genie.git
+git push -u origin main
+```
+
+Alternatively, on macOS after extracting the plain source folder:
 
 ```bash
 cd ~/Downloads/twiggy-genie
