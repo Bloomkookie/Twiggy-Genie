@@ -1,86 +1,74 @@
-"""Genie calls the actual remote-style MCP endpoint, not a private commerce shortcut.
-
-An optional LLM extracts intent; deterministic code owns selection, constraints
-and consent. With no key, a local language parser supports common requests.
+"""Genie: typed intent -> safe MCP search -> proposal -> explicit consent.
+All mutations and order confirmation use the authenticated official MCP client.
 """
-import os,re,json
+import os,re,json,asyncio,weakref
 from contextlib import asynccontextmanager
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import httpx
 from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 from . import store
+from .intent import interpret,parse,number
 from .models import normalize_allergens
-MCP_URL=os.getenv("MCP_INTERNAL_URL","http://127.0.0.1:8000/mcp")
-YES={"yes","confirm","yes please","place order","yes order it","haan","ha","han","confirm order"}
-NO={"no","no thanks","cancel","not now","nahi"}
-CUISINES={"chinese":"Chinese","south indian":"South Indian","north indian":"North Indian","street food":"Street Food","dessert":"Desserts","sweet":"Desserts","seafood":"Seafood","healthy":"Healthy","biryani":"Biryani"}
-ALLERGENS={"peanuts":"peanut","peanut":"peanut","dairy":"dairy","milk":"dairy","gluten":"gluten","soy":"soy","shellfish":"shellfish","tree nuts":"tree_nut","nuts":"tree_nut","egg":"egg"}
-def parse(text):
-    t=text.lower().strip()
-    q={"allergens":[],"quantity":1}
-    for word,a in ALLERGENS.items():
-        if re.search(r"(?:no|without|allergic to|avoid|free of)\s+"+re.escape(word)+r"\b|\b"+re.escape(word)+r"[ -]free",t):q["allergens"].append(a)
-    if "jain" in t:q["diet"]="jain"
-    elif re.search(r"\bvegetarian\b|\bveg\b",t) and "nonveg" not in t and "non-veg" not in t:q["diet"]="veg"
-    m=re.search(r"(?:under|below|within|max(?:imum)?|budget(?: of)?|up to)\s*(?:₹|rs\.?\s*)?(\d[\d,]*)",t)
-    if m:q["max_price"]=int(m.group(1).replace(",",""))
-    m=re.search(r"(\d+)\s*(?:minutes?|mins?)",t)
-    if m:q["max_eta"]=int(m.group(1))
-    if "less spicy" in t or "mild" in t or "not spicy" in t:q["spice_max"]=2
-    elif "spicy" in t or "teekha" in t:q["spice_min"]=4
-    for word,cuisine in CUISINES.items():
-        if word in t:q["cuisine"]=cuisine;break
-    for dish in ("chicken biryani","paneer biryani","prawn curry","egg fried rice","paneer tikka","masala dosa","fried rice","butter chicken","chole","pizza","idli","samosa","paneer","dosa","biryani","rice","dal"):
-        if dish in t:q["query"]=dish;break
-    m=re.search(r"\b(?:order|get me|add|need|want)\s+(\d+)\b",t)
-    if m:q["quantity"]=min(100,int(m.group(1)));q["explicit_quantity"]=True
-    elif "for two" in t:q["quantity"]=2;q["explicit_quantity"]=True
-    elif "for three" in t:q["quantity"]=3;q["explicit_quantity"]=True
-    m=re.search(r"\bfrom\s+(.+?)(?:,|\bwhatever\b|$)",text,re.I)
-    if m:q["restaurant_name"]=m.group(1).strip()
-    q["allergens"]=normalize_allergens(q["allergens"])
-    return q
-async def interpret(text,context):
-    parsed=parse(text)
-    key=os.getenv("LLM_API_KEY")
-    if not key:return parsed,0,False
-    prompt="""Extract food search intent as JSON, without actions or commentary. Keys only: query (dish name), cuisine (one of South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani, Desserts), diet (veg/jain/eggetarian/nonveg), max_price (total INR), max_eta (minutes), spice_min, spice_max (0–5), allergens (additional exclusions), quantity, restaurant_name. Omit uncertain values. Do not invent missing limits. Return a JSON object."""
-    try:
-        async with httpx.AsyncClient(timeout=20) as http:
-            r=await http.post(os.getenv("LLM_BASE_URL","https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")+"/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":os.getenv("LLM_MODEL","gemini-2.5-flash"),"messages":[{"role":"system","content":prompt},{"role":"user","content":text}],"response_format":{"type":"json_object"}})
-            r.raise_for_status(); j=r.json(); raw=json.loads(j["choices"][0]["message"]["content"])
-        # Local explicit controls take precedence. LLM cannot place orders or authorize overrides.
-        allowed={"query","cuisine","diet","max_price","max_eta","spice_min","spice_max","allergens","quantity","restaurant_name"}
-        merged={k:v for k,v in raw.items() if k in allowed}
-        for k,v in parsed.items():
-            if k=="allergens":merged[k]=normalize_allergens(list(merged.get(k,[]))+v)
-            elif k=="quantity" and v==1 and not parsed.get("explicit_quantity"):continue
-            else:merged[k]=v
-        return merged,j.get("usage",{}).get("total_tokens",0),True
-    except Exception:return parsed,0,False
+MCP_URL=os.getenv("MCP_INTERNAL_URL",f"http://127.0.0.1:{os.getenv('PORT','8000')}/mcp")
+YES={"yes","confirm","yes please","place order","yes order it","haan","ha","han","confirm order","haanji","haan ji","theek hai","ok","okay","sure"}
+NO={"no","no thanks","cancel","not now","nahi","nahin","nope"}
+_locks=weakref.WeakValueDictionary()
+def event(kind,**kwargs):return {"type":kind,**kwargs}
+class ToolFailure(Exception):pass
 @asynccontextmanager
 async def connect(token):
-    async with streamablehttp_client(MCP_URL,headers={"Authorization":"Bearer "+token}) as (read,write,_):
-        async with ClientSession(read,write) as session:
-            await session.initialize()
-            yield session
-class ToolFailure(Exception):pass
+    failure=None
+    async with httpx.AsyncClient(headers={"Authorization":"Bearer "+token},timeout=30,trust_env=False) as http:
+        async with streamable_http_client(MCP_URL,http_client=http) as (read,write,_):
+            async with ClientSession(read,write) as session:
+                await session.initialize()
+                try:yield session
+                except (ToolFailure,ValueError) as exc:failure=exc
+    if failure:raise failure
 async def call(session,name,args):
     r=await session.call_tool(name,args)
     if r.isError:raise ToolFailure(" ".join(getattr(c,"text","") for c in r.content))
-    return r.structuredContent if r.structuredContent is not None else json.loads(r.content[0].text)
-def event(kind,**kwargs):return {"type":kind,**kwargs}
+    result=r.structuredContent if r.structuredContent is not None else json.loads(r.content[0].text)
+    if isinstance(result,dict) and set(result)=={"result"}:return result["result"]
+    return result
+def candidates(result):
+    return [{**d,"restaurant_name":r["name"],"cuisine":r["cuisine"]} for r in result["restaurants"] for d in r["matching_dishes"]]
+def choose(rows,preferred=None,light=False):
+    # Rating, ETA, and price are deterministic; only tie-break toward the user's preference.
+    return sorted(rows,key=lambda d:(0 if preferred and preferred in d["name"].lower() else 1,
+       d["spice_level"] if light else 0,-d["rating"],d["eta_minutes"],d["price"],d["id"]))
+def summary(d,n):return f"{n} × {d['name']} from {d['restaurant_name']} — ₹{d['price']*n}, {d['eta_minutes']} min"
+def current_meal():
+    h=datetime.now(ZoneInfo("Asia/Kolkata")).hour
+    return "breakfast" if 5<=h<11 else "lunch" if 11<=h<16 else "snack" if 16<=h<19 else "dinner"
+def restrict(q,ctx):
+    old=ctx.get("constraints",{})
+    q={**q}
+    q["allergens"]=normalize_allergens(old.get("allergens",[])+q.get("allergens",[]))
+    for k in ("diet","max_price","max_eta"):
+        if k not in q and k in old:q[k]=old[k]
+    return q
+def save_constraints(ctx,q):
+    ctx["constraints"]={k:q[k] for k in ("diet","allergens","max_price","max_eta") if k in q}
+def offer_state(ctx,cart,options,quantity,q,reason,swap=None,needs_budget=False):
+    ctx["offer"]={"options":options[:3],"quantity":quantity,"q":q,"version":cart["version"],"reason":reason,"swap":swap,"needs_budget":needs_budget}
+    return ctx
+def option_text(options,n):
+    return "\n".join(f"{i+1}. {summary(d,n)}" for i,d in enumerate(options[:3]))
 async def chat(uid,token,text):
-    pending,ctx=store.convo(uid)
-    lower=text.lower().strip().rstrip(".!")
+    lock=_locks.get(uid)
+    if lock is None:lock=asyncio.Lock();_locks[uid]=lock
+    async with lock:
+        async for e in _chat(uid,token,text):yield e
+async def _chat(uid,token,text):
+    pending,ctx=store.convo(uid);lower=text.lower().strip().rstrip(".!?")
     profile=store.get_profile(uid)
-    tokens=0;used_llm=False
     try:
       async with connect(token) as session:
-        if lower in YES:
-            if not pending:
-                yield event("reply",text="There is no active preview to confirm. What would you like to order?",outcome="clarify");return
-            yield event("tool",name="place_order",detail="Checking the saved preview and confirmation")
+        if lower in YES and pending:
+            yield event("tool",name="place_order",detail="Verifying exact cart and expiring consent")
             result=await call(session,"place_order",{"confirmation_id":pending})
             if result["requires_extra_confirmation"]:
                 store.save_convo(uid,result["confirmation_id"],ctx)
@@ -89,79 +77,189 @@ async def chat(uid,token,text):
             yield event("order",order=result["order"])
             yield event("reply",text="Order placed! I'll keep you updated.",outcome="placed");return
         if lower in NO:
+            ctx.pop("offer",None);ctx.pop("clarification",None)
             store.save_convo(uid,None,ctx)
-            yield event("reply",text="Okay, I won't place the order. Your cart is still saved.",outcome="declined");return
+            yield event("reply",text="Okay, I won't place an order. Your cart is still saved.",outcome="declined");return
         if "track" in lower or "where is my order" in lower or "cancel order" in lower:
-            m=re.search(r"TG-[A-Fa-f0-9]+",text); oid=m.group(0).upper() if m else ctx.get("last_order")
+            m=re.search(r"TG-[A-Fa-f0-9]+",text);oid=m.group(0).upper() if m else ctx.get("last_order")
+            if not oid:
+                yield event("tool",name="order_history",detail="Finding your most recent order")
+                h=await call(session,"order_history",{"limit":1})
+                oid=h["orders"][0]["order_id"] if h["orders"] else None
             if not oid:yield event("reply",text="Which order ID should I check?",outcome="clarify");return
             name="cancel_order" if "cancel" in lower else "track_order"
             yield event("tool",name=name,detail="Checking your order")
             order=await call(session,name,{"order_id":oid});yield event("order",order=order)
             yield event("reply",text=f"Order {oid}: {order['status'].replace('_',' ').title()}.",outcome="tracking");return
-        # Every other user message revokes conversational approval.
+        if lower in ("clear cart","empty cart","start over","remove everything"):
+            yield event("tool",name="clear_cart",detail="Removing all cart items and temporary preferences")
+            cart=await call(session,"clear_cart",{})
+            store.save_convo(uid,None,{"last_order":ctx.get("last_order")})
+            yield event("cart",cart=cart);yield event("reply",text="Cart cleared. What would you like to order?",outcome="cleared");return
+        # Non-confirmation turns revoke conversational approval.
         store.save_convo(uid,None,ctx)
         yield event("tool",name="view_cart",detail="Reading your current cart")
         cart=await call(session,"view_cart",{})
-        edit=re.search(r"(?:make it|change (?:it|quantity) to|set quantity to)\s+(one|two|three|four|five|\d+)",lower)
-        is_swap="swap" in lower or "less spicy" in lower and bool(cart["items"])
-        if edit:
-            if len(cart["items"])!=1:
-                yield event("reply",text="Which dish would you like me to change the quantity of?",outcome="clarify");return
-            n={"one":1,"two":2,"three":3,"four":4,"five":5}.get(edit.group(1),int(edit.group(1)) if edit.group(1).isdigit() else 1)
-            item=cart["items"][0]
-            limit=ctx.get("max_price",profile.budget)
-            if item["price"]*n>limit:
-                yield event("reply",text=f"That would cost ₹{item['price']*n}, above your ₹{limit} limit. What budget would you like to use?",outcome="clarify");return
-            yield event("tool",name="edit_cart",detail=f"Setting {item['name']} quantity to {n}")
-            cart=await call(session,"edit_cart",{"dish_id":item["id"],"quantity":n})
+        if not cart["items"] and not ctx.get("offer") and not ctx.get("clarification"):ctx.pop("constraints",None)
+        # A choice is not an order approval. A separate preview and yes are always needed.
+        offered=ctx.pop("offer",None);selector=re.fullmatch(r"(?:option\s*|choose\s*|number\s*)?([123])",lower)
+        if offered and (lower in YES or selector):
+            if offered["version"]!=cart["version"]:
+                store.save_convo(uid,None,ctx)
+                yield event("reply",text="Your cart changed since those options were shown. Please ask me to find them again.",outcome="clarify");return
+            index=int(selector.group(1))-1 if selector else 0
+            if index>=len(offered["options"]):
+                ctx["offer"]=offered;store.save_convo(uid,None,ctx)
+                yield event("reply",text="Please choose one of the displayed options.",outcome="clarify");return
+            selected=offered["options"][index];q=offered["q"];quantity=offered["quantity"];swap=offered.get("swap")
+            # Explicit acceptance of an exact displayed quote permits a proposal above the default,
+            # never above a hard user-specified maximum.
+            if offered["needs_budget"]:q["max_price"]=selected["price"]*quantity+cart["total"]-(swap["line_total"] if swap else 0)
+        elif lower in YES or selector:
+            store.save_convo(uid,None,ctx)
+            yield event("reply",text="There is no active preview or option to confirm. What would you like to order?",outcome="clarify");return
         else:
-            q,tokens,used_llm=await interpret(text,ctx)
-            yield event("usage",tokens=tokens,llm=used_llm)
-            if not any(q.get(k) is not None for k in ("query","cuisine","diet","max_price","max_eta","spice_min","spice_max","restaurant_name")) and not q.get("allergens") and not any(w in lower for w in ("lunch","dinner","breakfast","vegetarian")):
-                yield event("reply",text="What are you in the mood for — a cuisine, a dish, or a budget?",outcome="clarify");return
-            quantity=int(q.get("quantity",1))
-            extra=q.get("allergens",[])
-            # Explicit requests for an allergenic category cannot silently become another dish.
-            if ("egg" in lower and "egg" in profile.allergens) or (any(w in lower for w in ("prawn","shrimp","shellfish")) and "shellfish" in profile.allergens):
-                yield event("reply",text="That request conflicts with your saved allergy. Would you like a compatible alternative?",outcome="refused");return
-            if is_swap:
-                if len(cart["items"])!=1:yield event("reply",text="Which dish should I swap?",outcome="clarify");return
-                item=cart["items"][0];quantity=item["quantity"]
-                q.pop("query",None);q["spice_max"]=min(2,max(0,item["spice_level"]-1))
-                for k in ("max_price","diet","allergens","max_eta"):
-                    if k not in q and k in ctx:q[k]=ctx[k]
+            selected=None;swap=None
+            if lower in ("preview cart","checkout","review cart","show cart","view cart"):
+                if not cart["items"]:yield event("reply",text="Your cart is empty. What would you like?",outcome="clarify");return
+                q={};quantity=0
+            else:
+                edit=re.search(r"(?:make it|change (?:it|quantity) to|set quantity to)\s+(one|two|three|four|five|\d+|do|teen)",lower)
+                named_edit=re.search(r"(?:make|change)\s+(.+?)\s+(?:to\s+)?(one|two|three|four|five|\d+)$",lower)
+                remove=re.search(r"\bremove\s+(.+)",lower)
+                if edit or named_edit or remove:
+                    target=named_edit.group(1) if named_edit and not edit else remove.group(1) if remove else None
+                    matches=[i for i in cart["items"] if not target or target in i["name"].lower()]
+                    if len(matches)!=1:
+                        yield event("reply",text="Which dish would you like me to change?",outcome="clarify");return
+                    item=matches[0];n=0 if remove else number((edit or named_edit).group(1 if edit else 2))
+                    if n is None or not 0<=n<=100:yield event("reply",text="Please choose a quantity from 0 to 100.",outcome="clarify");return
+                    new_total=cart["total"]-item["line_total"]+item["price"]*n
+                    cap=ctx.get("constraints",{}).get("max_price",profile.budget)
+                    if new_total>cap:
+                        ctx["clarification"]={"edit_id":item["id"],"quantity":n,"required":new_total,"version":cart["version"]};store.save_convo(uid,None,ctx)
+                        yield event("reply",text=f"That would cost ₹{new_total}, above your ₹{cap} limit. What total budget should I use?",outcome="clarify");return
+                    yield event("tool",name="edit_cart",detail=f"Setting {item['name']} quantity to {n}")
+                    cart=await call(session,"edit_cart",{"dish_id":item["id"],"quantity":n})
+                    q={};quantity=0
+                    if not cart["items"]:yield event("cart",cart=cart);yield event("reply",text="Your cart is now empty.",outcome="cleared");return
+                elif any(x in lower for x in ("my usual","same as last","order again","usual order")):
+                    yield event("tool",name="usual_items",detail="Checking favorites against your current preferences")
+                    usual=await call(session,"usual_items",{})
+                    if not usual:
+                        yield event("reply",text="I don't have a compatible past order yet. Which cuisine are you craving?",outcome="clarify");return
+                    options=[{**i["dish"],"restaurant_name":i["restaurant_name"]} for i in usual[:3]]
+                    q=restrict({},ctx);quantity=1
+                    offer_state(ctx,cart,options,quantity,q,"usual")
+                    store.save_convo(uid,None,ctx)
+                    yield event("options",options=options,quantity=quantity)
+                    yield event("reply",text="Your usual dishes, checked against your current profile:\n"+option_text(options,quantity)+"\nWhich would you like? Reply with its number.",outcome="options");return
+                else:
+                    clarification=ctx.pop("clarification",{})
+                    intent,usage=await interpret(text,clarification);yield event("usage",**usage)
+                    q=intent.model_dump(exclude_none=True,exclude_defaults=True);q=restrict(q,ctx)
+                    if "edit_id" in clarification and q.get("max_price"):
+                        if clarification["version"]!=cart["version"] or q["max_price"]<clarification["required"]:
+                            yield event("reply",text="The cart changed or that budget is still too low. Please give a new quantity.",outcome="clarify");return
+                        yield event("tool",name="set_cart_policy",detail="Saving the explicitly approved total budget")
+                        await call(session,"set_cart_policy",{"max_total":q["max_price"]})
+                        yield event("tool",name="edit_cart",detail="Updating the requested quantity")
+                        cart=await call(session,"edit_cart",{"dish_id":clarification["edit_id"],"quantity":clarification["quantity"],"budget_override":q["max_price"] if q["max_price"]>profile.budget else None})
+                        save_constraints(ctx,q);quantity=0
+                    else:
+                        if clarification and not "edit_id" in clarification:q={**clarification,**q}
+                        if lower in ("something nice","anything","surprise me","i am hungry","kuch accha","kuch achha"):
+                            ctx["clarification"]={};store.save_convo(uid,None,ctx)
+                            yield event("reply",text="What are you in the mood for — a cuisine, a dish, or a budget?",outcome="clarify");return
+                        is_swap="swap" in lower or ("less spicy" in lower and cart["items"])
+                        if is_swap:
+                            target=next((i for i in cart["items"] if i["name"].lower().split(" (")[0] in lower or ("paneer" in lower and "paneer" in i["name"].lower())),None)
+                            if not target and len(cart["items"])==1:target=cart["items"][0]
+                            if not target:yield event("reply",text="Which dish should I swap?",outcome="clarify");return
+                            swap=target;q["quantity"]=swap["quantity"]
+                            if "less spicy" in lower:q.pop("query",None);q["spice_max"]=min(2,max(0,swap["spice_level"]-1));q.pop("spice_min",None)
+                        meal=next((x for x in ("breakfast","lunch","dinner","snack","nashta") if x in lower),None)
+                        if "time of day" in lower or "right now" in lower or "recommend now" in lower:meal=current_meal();q["browse"]=True
+                        if meal=="breakfast" or meal=="nashta":q.setdefault("cuisine","South Indian")
+                        if meal=="snack":q.setdefault("cuisine","Street Food")
+                        if not any(q.get(k) for k in ("query","cuisine","diet","max_price","max_eta","spice_min","spice_max","restaurant_name","allergens")) and not meal:
+                            ctx["clarification"]=q;store.save_convo(uid,None,ctx)
+                            yield event("reply",text="What cuisine, dish, or budget would you prefer?",outcome="clarify");return
+                        quantity=q.get("quantity",1)
+                        # Keep explicit dietary/allergy exclusions. Never silently substitute exact requests.
+                        extra=set(profile.allergens)|set(q.get("allergens",[]))
+                        forbidden=("egg" in q.get("query","") and "egg" in extra) or (any(w in lower for w in ("prawn","shrimp","shellfish")) and "shellfish" in extra and q.get("query"))
+                        limit=q.get("max_price",profile.budget)
+                        bulk=q.get("explicit_quantity") and quantity>=5 and "max_price" not in q
+                        remaining=limit-cart["total"]+(swap["line_total"] if swap else 0)
+                        args={k:v for k,v in q.items() if k in ("query","cuisine","diet","max_eta","spice_min","spice_max","allergens","restaurant_name")}
+                        args.update(max_price=100000 if bulk else max(0,remaining),quantity=quantity,limit=30)
+                        yield event("tool",name="search_restaurants",detail="Finding safe, available dishes that fit your request")
+                        search=await call(session,"search_restaurants",args)
+                        found=choose(candidates(search),light="light" in lower)
+                        if swap:found=[d for d in found if d["id"]!=swap["id"]]
+                        # For impossible named requests, offer concrete alternatives without silently substituting.
+                        if not found or forbidden:
+                            alt={k:v for k,v in args.items() if k not in ("query","restaurant_name","cuisine")}
+                            if q.get("query") and "paneer" in q["query"]:alt["query"]="paneer"
+                            elif q.get("query") and "chicken" in q["query"]:alt["query"]="chicken"
+                            suffix=re.search(r"\b(\d+)$",q.get("restaurant_name",""))
+                            if suffix:alt["restaurant_name"]=suffix.group(1)
+                            yield event("tool",name="search_restaurants",detail="Checking alternatives without relaxing safety restrictions")
+                            found_alt=choose(candidates(await call(session,"search_restaurants",alt)),light="light" in lower)
+                            if suffix:
+                                exact=[d for d in found_alt if d["restaurant_name"].endswith(" "+suffix.group(1))]
+                                found_alt=exact or found_alt
+                            if bulk:found_alt.sort(key=lambda d:(d["price"]*quantity<=2000,-d["rating"],d["price"]))
+                            if swap:found_alt=[d for d in found_alt if d["id"]!=swap["id"]]
+                            if found_alt:
+                                options=found_alt[:3];offer_state(ctx,cart,options,quantity,q,"alternative",swap,bulk)
+                                store.save_convo(uid,None,ctx);yield event("options",options=options,quantity=quantity)
+                                reason="That exact dish conflicts with your allergy." if forbidden else "I couldn't find an exact match in your city under those constraints."
+                                yield event("reply",text=reason+" Here are compatible alternatives, not the original request:\n"+option_text(options,quantity)+"\nWould you like option 1, 2 or 3? I won't add anything until you choose.",outcome="alternative");return
+                            # Only discover a higher-price quote; don't add it or loosen the user's cap.
+                            if remaining>0 and not bulk:
+                                alt["max_price"]=100000
+                                yield event("tool",name="search_restaurants",detail="Checking whether a different budget would help")
+                                quotes=sorted(candidates(await call(session,"search_restaurants",alt)),key=lambda d:(d["price"],-d["rating"]))
+                                if quotes:
+                                    quote=quotes[0];ctx["clarification"]={**q};store.save_convo(uid,None,ctx)
+                                    yield event("reply",text=f"No exact safe match fits your ₹{limit} limit. The least expensive compatible alternative I found is {summary(quote,quantity)}. Would you prefer to keep your budget or explicitly increase it?",outcome="clarify");return
+                            store.save_convo(uid,None,ctx)
+                            yield event("reply",text="No compatible alternative is available within your constraints. Would you like to try another dish?",outcome="refused");return
+                        if bulk or q.get("browse"):
+                            options=found[:3];offer_state(ctx,cart,options,quantity,q,"bulk" if bulk else "suggestion",swap,bulk)
+                            store.save_convo(uid,None,ctx);yield event("options",options=options,quantity=quantity)
+                            yield event("reply",text=("Here's a quote for your requested quantity:" if bulk else "Here are some options:")+"\n"+option_text(options,quantity)+"\nWhich option would you like me to add?",outcome="options");return
+                        selected=found[0]
+        if selected is not None:
             limit=q.get("max_price",profile.budget)
-            if q.get("max_price") is None and q.get("explicit_quantity") and quantity>=5:
-                # Explicit bulk quantity: proposal may exceed the default; requires double consent.
-                limit=100000
-            args={k:v for k,v in q.items() if k in ("query","cuisine","diet","max_eta","spice_min","spice_max","allergens","restaurant_name") and v is not None}
-            args.update(max_price=max(0,limit-(0 if is_swap else cart["total"])),quantity=quantity,limit=30)
-            yield event("tool",name="search_restaurants",detail="Finding open restaurants and compatible dishes")
-            search=await call(session,"search_restaurants",args)
-            if not search["restaurants"]:
-                yield event("reply",text="I couldn't find an exact match that meets your constraints. Would you like to try another dish or change a non-safety preference?",outcome="refused");return
-            candidates=[d for r in search["restaurants"] for d in r["matching_dishes"]]
-            selected=sorted(candidates,key=lambda d:(-d["rating"],d["eta_minutes"],d["price"],d["id"]))[0]
-            yield event("tool",name="get_menu",detail="Checking the selected restaurant's menu")
+            new_total=cart["total"]-(swap["line_total"] if swap else 0)+selected["price"]*quantity
+            if new_total>limit:raise ToolFailure("The selected option exceeds the current budget")
+            yield event("tool",name="get_menu",detail="Rechecking the selected dish on the current menu")
             menu=await call(session,"get_menu",{"restaurant_id":selected["restaurant_id"]})
-            if selected["id"] not in {d["id"] for d in menu["dishes"]}:raise ToolFailure("Selected menu item unavailable")
-            total=selected["price"]*quantity+(0 if is_swap else cart["total"])
-            if total>limit:raise ToolFailure("Budget exceeded")
-            name="edit_cart" if is_swap else "add_to_cart"
-            add={"dish_id":selected["id"],"quantity":quantity}
-            if is_swap:add["remove_dish_id"]=item["id"]
-            if total>profile.budget:add["budget_override"]=total
+            if selected["id"] not in {d["id"] for d in menu["dishes"]}:raise ToolFailure("Selected item unavailable")
+            constraints={k:q[k] for k in ("allergens","diet","max_eta") if q.get(k)}
+            if q.get("max_price"):constraints["max_total"]=q["max_price"]
+            if constraints:
+                yield event("tool",name="set_cart_policy",detail="Enforcing your request constraints in commerce code")
+                await call(session,"set_cart_policy",constraints)
+            args={"dish_id":selected["id"],"quantity":quantity}
+            name="edit_cart" if swap else "add_to_cart"
+            if swap:args["remove_dish_id"]=swap["id"]
+            if new_total>profile.budget:args["budget_override"]=limit
             yield event("tool",name=name,detail=f"{quantity} × {selected['name']}")
-            cart=await call(session,name,add)
-            ctx={**ctx,**{k:v for k,v in q.items() if k in ("max_price","diet","allergens","max_eta")}}
+            cart=await call(session,name,args);save_constraints(ctx,q)
         yield event("cart",cart=cart)
         yield event("tool",name="preview_order",detail="Creating an expiring confirmation for this exact cart")
         preview=await call(session,"preview_order",{})
+        ctx.pop("offer",None);ctx.pop("clarification",None)
         store.save_convo(uid,preview["confirmation_id"],ctx)
         label=", ".join(f"{i['quantity']} × {i['name']}" for i in cart["items"])
         note=" This exceeds your default budget or ₹2,000, so I'll ask you to confirm twice." if preview["requires_extra_confirmation"] else ""
-        yield event("reply",text=f"Here's your cart: {label}. Total ₹{cart['total']}, estimated delivery {cart['eta_minutes']} min. {note} Reply yes to confirm or tell me what to change.",outcome="preview")
+        yield event("reply",text=f"Your cart: {label}. Total ₹{cart['total']}, estimated delivery {cart['eta_minutes']} min.{note} Reply yes to confirm, or tell me what to change.",outcome="preview")
     except (ToolFailure,ValueError) as exc:
         yield event("reply",text=f"I couldn't complete that safely: {str(exc)[:250]}. Please change your request or preview again.",outcome="refused")
     except Exception:
-        yield event("reply",text="Genie couldn't connect to the ordering service. Please try again.",outcome="error")
+        import logging;logging.getLogger(__name__).exception("Genie turn failed")
+        yield event("reply",text="Genie couldn't complete the request. Please try again.",outcome="error")
