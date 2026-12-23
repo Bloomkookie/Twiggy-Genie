@@ -1,0 +1,72 @@
+const $=id=>document.getElementById(id);
+let token=localStorage.getItem("twiggy_token")||"",profile=null,mode="signup",busy=false,awaiting=false,trackingController;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(path,method="GET",body){
+ const r=await fetch(path,{method,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ const data=await r.json();if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Please check the entered details.");return data;
+}
+function setMode(next){
+ mode=next;$("address").required=next==="signup";$("email").required=next==="signup"||next==="login";$("password").required=next==="signup"||next==="login";$("email").disabled=next==="demo"||next==="profile";$("password").disabled=next==="demo"||next==="profile";$("credentials").classList.toggle("hidden",next==="demo"||next==="profile");$("profileFields").classList.toggle("hidden",next==="login");document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("active",b.id===next+"Tab"));
+ $("authSubmit").textContent={signup:"Create account",login:"Log in",demo:"Start demo",profile:"Save preferences"}[next];$("closeProfile").classList.toggle("hidden",next!=="profile");$("authError").textContent="";
+}
+function showProfile(){
+ if(profile){setMode("profile");for(const [k,id] of [["city","formCity"],["address","address"],["diet","diet"],["budget","budget"]])$(id).value=profile[k];$("allergens").value=profile.allergens.join(", ");}
+ else setMode("signup");$("authDialog").showModal();
+}
+function renderProfile(p){
+ profile=p;$("city").textContent="📍 "+p.city;$("logout").classList.remove("hidden");$("prefs").innerHTML="<h3>Your preferences</h3>"+[p.diet,"₹"+p.budget+" budget",...p.allergens.map(a=>"Avoid "+a)].map(t=>'<span class="tag">'+esc(t)+'</span>').join("");
+}
+async function start(){
+ try{if(!token)throw Error();renderProfile(await api("/api/profile"));renderCart(await api("/api/cart"));}
+ catch{token="";localStorage.removeItem("twiggy_token");showProfile();}
+}
+$("profileBtn").onclick=showProfile;$("logout").onclick=()=>{localStorage.removeItem("twiggy_token");location.reload()};
+$("closeProfile").onclick=()=>$("authDialog").close();
+for(const m of ["signup","login","demo"])$(m+"Tab").onclick=()=>setMode(m);
+$("authForm").onsubmit=async e=>{
+ e.preventDefault();$("authError").textContent="";
+ const p={city:$("formCity").value,address:$("address").value,diet:$("diet").value,budget:Number($("budget").value),allergens:$("allergens").value.split(",").map(x=>x.trim()).filter(Boolean)};
+ try{
+  if(mode==="profile"){renderProfile(await api("/api/profile","PUT",p));renderCart(await api("/api/cart"));awaiting=false;}
+  else{const credentials={email:$("email").value,password:$("password").value};const res=mode==="login"?await api("/api/login","POST",credentials):mode==="demo"?await api("/api/eval/token","POST",p):await api("/api/signup","POST",{...p,...credentials});token=res.token;localStorage.setItem("twiggy_token",token);renderProfile(await api("/api/profile"));renderCart(await api("/api/cart"));}
+  $("authDialog").close();
+ }catch(error){$("authError").textContent=error.message;}
+};
+function append(kind,text){let el=document.createElement("div");el.className=kind;el.textContent=text;$("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;}
+function renderCart(c){
+ $("cartCount").textContent=c.items.reduce((n,i)=>n+i.quantity,0);
+ $("cartItems").innerHTML=c.items.length?c.items.map(i=>'<div class="line-item"><div class="dish-icon">🍽</div><div><h3>'+esc(i.name)+'</h3><p>'+esc(i.restaurant_name)+' · '+esc(i.veg_type)+'</p><strong>₹'+i.line_total+'</strong></div><span class="quantity">× '+i.quantity+'</span></div>').join(""):'<div class="empty"><span>🛍</span><h3>Nothing in your cart yet</h3><p>Your selections will appear here.</p></div>';
+ $("cartSummary").classList.toggle("hidden",!c.items.length);$("eta").textContent=c.eta_minutes+" min";$("total").textContent="₹"+c.total;$("confirm").disabled=!awaiting||busy;
+}
+async function readSSE(response,handler){
+ if(!response.ok)throw Error("Request failed");
+ const reader=response.body.getReader(),decoder=new TextDecoder();let buf="";
+ while(true){const {value,done}=await reader.read();if(done)break;buf+=decoder.decode(value,{stream:true});let cut;while((cut=buf.indexOf("\n\n"))>=0){const block=buf.slice(0,cut);buf=buf.slice(cut+2);if(block.startsWith("data: "))handler(JSON.parse(block.slice(6)));}}
+}
+async function send(message){
+ if(!message.trim()||busy)return;if(!token){showProfile();return;}
+ busy=true;awaiting=false;$("send").disabled=true;$("confirm").disabled=true;append("message user",message);$("message").value="";
+ try{
+  const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({message})});
+  await readSSE(r,e=>{
+   if(e.type==="tool")append("trace","↳ "+e.name+" · "+e.detail);
+   if(e.type==="reply"){append("message bot",e.text);awaiting=["preview","reconfirm"].includes(e.outcome);$("confirmationNote").textContent=e.outcome==="reconfirm"?"Extra confirmation required":"Review your cart before confirming.";}
+   if(e.type==="cart")renderCart(e.cart);
+   if(e.type==="order"){renderTracking(e.order);track(e.order.order_id);}
+  });renderCart(await api("/api/cart"));
+ }catch(err){append("message bot","Unable to connect. Please try again.");}
+ finally{busy=false;$("send").disabled=false;$("confirm").disabled=!awaiting;}
+}
+function renderTracking(o){
+ let stages=["PLACED","ACCEPTED","PREPARING","OUT_FOR_DELIVERY","DELIVERED"],idx=stages.indexOf(o.status);
+ $("tracking").classList.remove("hidden");$("tracking").innerHTML="<h3>Order "+esc(o.order_id)+"</h3><p>₹"+o.total+" · "+esc(o.status.replaceAll("_"," "))+"</p>"+stages.map((s,i)=>'<div class="step '+(i<=idx?"on":"")+'">'+(i<=idx?"✓ ":"○ ")+s.replaceAll("_"," ")+'</div>').join("");
+}
+async function track(id){
+ trackingController?.abort();trackingController=new AbortController();
+ try{let last="";await readSSE(await fetch("/api/orders/"+encodeURIComponent(id)+"/stream",{headers:{Authorization:"Bearer "+token},signal:trackingController.signal}),o=>{renderTracking(o);if(last&&last!==o.status)append("trace","Order update: "+o.status.replaceAll("_"," ").toLowerCase());last=o.status;});}catch{}
+}
+$("chatForm").onsubmit=e=>{e.preventDefault();send($("message").value)};
+$("confirm").onclick=()=>send("yes");
+document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>send(b.dataset.prompt));
+$("mic").onclick=()=>{const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Speech){append("message bot","Voice input is not supported in this browser.");return;}const rec=new Speech();rec.lang="en-IN";rec.onresult=e=>{$("message").value=e.results[0][0].transcript;$("message").focus()};rec.onerror=()=>append("message bot","Voice input could not start.");rec.start();};
+start();
